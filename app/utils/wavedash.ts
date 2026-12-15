@@ -9,9 +9,10 @@ import {
   cloudData,
   decide,
   hashData,
-  mergedBests,
+  mergeData,
   readCloud,
-  withLocalOnly,
+  savesSince,
+  withLocal,
   type CloudFile,
   type CloudRead,
   type SyncMeta,
@@ -285,76 +286,125 @@ async function readCloudFile(wd: WavedashSDK): Promise<CloudRead | null> {
   return bytes ? readCloud(new TextDecoder().decode(bytes)) : null;
 }
 
-/** Uploads only start once the boot sync has seen the cloud copy, so they can't overwrite it blind. */
-let canUpload = false;
+const BOOT_WAIT_MS = 5000;
+// The limit is 30 uploads a minute; checkpoints stay far below it.
+const MIN_GAP_MS = 30_000;
+const HIDDEN_GAP_MS = 5_000;
+const FAIL_GAP_MS = 60_000;
+
+/** Off until the boot sync starts, and for good once a later version's file is seen. */
+let canSync = false;
 let lastUpload = 0;
 let uploadTimer: ReturnType<typeof setTimeout> | undefined;
 
+// One sync at a time: the next must see what the last one stored. A call the SDK never settles
+// (a phone suspending the app) gives way after a while.
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(task: () => Promise<T>): Promise<T | null> {
+  const run = queue.then(() =>
+    Promise.race([
+      task().catch((e) => (console.warn("Wavedash cloud sync:", e), null)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), MIN_GAP_MS)),
+    ]),
+  );
+  queue = run;
+  return run;
+}
+
+const readMeta = () => readJSON<SyncMeta | null>(META_KEY, null);
 const keep = (reason: string, backup: unknown) =>
   writeJSON(SYNC_BACKUP_KEY, { reason, savedAt: Date.now(), backup });
 
 /**
- * Runs before the app mounts (every composable reads localStorage on setup): restores a newer
- * cloud copy, or uploads newer local data. Whatever a sync replaces is kept under
- * SYNC_BACKUP_KEY first; if that can't be written, the sync stops.
+ * Runs before the app mounts (every composable reads localStorage on setup): takes in what other
+ * devices uploaded, or uploads newer local data. On a slow connection the app starts after
+ * `waitMs` and the sync finishes behind it.
  */
-export async function syncFromCloud(timeoutMs = 5000) {
-  const wd = sdk();
-  if (!wd) return;
-  try {
-    const cloud = await Promise.race([
-      readCloudFile(wd),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-    ]);
-    if (!cloud) return;
-    const local = createBackup(localStorage);
-    const decision = decide(
-      cloudData(local.data),
-      cloud,
-      readJSON<SyncMeta | null>(META_KEY, null),
-    );
-    switch (decision.action) {
-      case "hold":
-        return;
-      case "in-sync":
-        markSynced(decision.file);
-        break;
-      case "restore":
-        if (Object.keys(local.data).length && !keep("restore", local)) return;
-        applyBackup(localStorage, withLocalOnly(decision.file, local.data));
-        markSynced(decision.file);
-        break;
-      case "upload":
-        if (decision.replaced) {
-          if (!keep("conflict", decision.replaced)) return;
-          // The cloud copy being replaced may hold a better record or lesson star than this device.
-          for (const [key, value] of Object.entries(
-            mergedBests(local.data, decision.replaced.data),
-          ))
-            localStorage.setItem(key, value);
-        }
-        canUpload = true;
-        // A missing or corrupt cloud file needs the upload even if local matches the last sync.
-        await upload(wd, cloud.kind !== "ok");
-        return;
+export async function syncFromCloud(waitMs = BOOT_WAIT_MS) {
+  if (!sdk()) return;
+  canSync = true;
+  await Promise.race([serial(reconcile), new Promise((resolve) => setTimeout(resolve, waitMs))]);
+}
+
+/**
+ * Back in an app left open: takes in what was played elsewhere meanwhile. True when that changed
+ * this device's data, so what's on screen is out of date.
+ */
+export async function resumeFromCloud(): Promise<boolean> {
+  return !!sdk() && canSync && (await serial(reconcile)) === true;
+}
+
+/** Compares this device with the cloud and syncs whichever way; true when local data changed. */
+async function reconcile(): Promise<boolean> {
+  const wd = sdk()!;
+  const cloud = await readCloudFile(wd);
+  if (!cloud) return false;
+  const local = createBackup(localStorage);
+  const meta = readMeta();
+  const decision = decide(cloudData(local.data), cloud, meta);
+  switch (decision.action) {
+    case "hold":
+      canSync = false;
+      return false;
+    case "in-sync":
+      markSynced(decision.file);
+      return false;
+    case "restore": {
+      if (Object.keys(local.data).length && !keep("restore", local)) return false;
+      const merged = withLocal(decision.file, local.data, savesSince(meta));
+      applyBackup(localStorage, merged);
+      markSynced(decision.file);
+      // What this device added goes up now: the next one may open before this one's checkpoint.
+      await upload(wd, cloud);
+      return hashData(merged.data) !== hashData(local.data);
     }
-    canUpload = true;
-  } catch (e) {
-    console.warn("Wavedash cloud sync:", e);
+    case "upload":
+      return upload(wd, cloud);
+    default:
+      return false;
   }
 }
 
 const markSynced = (file: CloudFile) =>
-  writeJSON(META_KEY, { syncedAt: file.updatedAt, syncedHash: hashData(file.data) });
+  writeJSON(META_KEY, {
+    syncedAt: file.updatedAt,
+    syncedHash: hashData(file.data),
+    allSaves: true,
+  } satisfies SyncMeta);
 
-async function upload(wd: WavedashSDK, force = false) {
-  const local = createBackup(localStorage);
-  const backup = { ...local, data: cloudData(local.data) };
-  if (!Object.keys(backup.data).length) return;
-  const unchanged = hashData(backup.data) === readJSON<SyncMeta | null>(META_KEY, null)?.syncedHash;
-  if (unchanged && !force) return;
-  const file: CloudFile = { ...backup, updatedAt: Date.now() };
+/**
+ * Uploads local data if it changed since the last sync. Never over a cloud copy this device hasn't
+ * seen: another one's upload since then is merged in first, here too (true when it was). `seen` is
+ * the cloud as just read; without it, it's read now.
+ */
+async function upload(wd: WavedashSDK, seen?: CloudRead): Promise<boolean> {
+  const before = cloudData(createBackup(localStorage).data);
+  if (!Object.keys(before).length) return false;
+  // A missing or corrupt cloud file needs the upload even if local matches the last sync.
+  const force = !!seen && seen.kind !== "ok";
+  if (hashData(before) === readMeta()?.syncedHash && !force) return false;
   lastUpload = Date.now();
+  const cloud = seen ?? (await readCloudFile(wd));
+  if (!cloud) {
+    lastUpload += FAIL_GAP_MS;
+    return false;
+  }
+  if (cloud.kind === "newer") {
+    canSync = false;
+    return false;
+  }
+  // Read again: the player may have moved while the cloud copy loaded.
+  let local = createBackup(localStorage);
+  let merged = false;
+  const meta = readMeta();
+  if (cloud.kind === "ok" && cloud.file.updatedAt !== meta?.syncedAt) {
+    if (!keep("conflict", cloud.file)) return false;
+    const data = mergeData(local.data, cloud.file.data, savesSince(meta));
+    merged = hashData(data) !== hashData(local.data);
+    if (merged) applyBackup(localStorage, { ...local, data });
+    local = { ...local, data };
+  }
+  const file: CloudFile = { ...local, data: cloudData(local.data), updatedAt: Date.now() };
   const bytes = new TextEncoder().encode(JSON.stringify(file));
   const ok =
     (await wd.writeLocalFile(CLOUD_FILE, bytes)) && (await wd.uploadRemoteFile(CLOUD_FILE)).success;
@@ -362,26 +412,36 @@ async function upload(wd: WavedashSDK, force = false) {
   // (at least FAIL_GAP_MS later) tries again.
   if (ok) markSynced(file);
   else lastUpload += FAIL_GAP_MS;
+  return merged;
 }
 
-// The limit is 30 uploads a minute; checkpoints stay far below it.
-const MIN_GAP_MS = 30_000;
-const HIDDEN_GAP_MS = 5_000;
-const FAIL_GAP_MS = 60_000;
+function uploadIn(wait: number) {
+  clearTimeout(uploadTimer);
+  uploadTimer = undefined;
+  const run = () => {
+    uploadTimer = undefined;
+    void serial(() => upload(sdk()!));
+  };
+  if (wait > 0) uploadTimer = setTimeout(run, wait);
+  else run();
+}
 
 /**
  * A checkpoint (a win, the tab hiding): mirrors the stats, and uploads if the data changed since
- * the last sync, at most once per MIN_GAP_MS, with a trailing upload for changes inside the gap. `hidden` uses a shorter
- * gap, since a hidden tab may never run the trailing timer.
+ * the last sync, at most once per MIN_GAP_MS, with a trailing upload for changes inside the gap.
+ * `hidden` uses a shorter gap, since a hidden tab may never run the trailing timer.
  */
 export function saveToCloud(hidden = false) {
-  const wd = sdk();
-  if (!wd) return;
+  if (!sdk()) return;
   reportStats();
-  if (!canUpload) return;
-  clearTimeout(uploadTimer);
-  const run = () => void upload(wd).catch((e) => console.warn("Wavedash cloud save:", e));
-  const wait = lastUpload + (hidden ? HIDDEN_GAP_MS : MIN_GAP_MS) - Date.now();
-  if (wait > 0) uploadTimer = setTimeout(run, wait);
-  else run();
+  if (canSync) uploadIn(lastUpload + (hidden ? HIDDEN_GAP_MS : MIN_GAP_MS) - Date.now());
+}
+
+/**
+ * A move in a game: an upload within MIN_GAP_MS, so closing the app (which may not let the hidden
+ * tab's upload finish) costs at most that much of it on the next device.
+ */
+export function saveGameToCloud() {
+  if (sdk() && canSync && !uploadTimer)
+    uploadIn(Math.max(MIN_GAP_MS, lastUpload + MIN_GAP_MS - Date.now()));
 }

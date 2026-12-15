@@ -17,15 +17,8 @@ export const META_KEY = "sudoku_cloud_meta";
 /** Whichever copy a sync replaced, kept so a bad restore or conflict can be undone by hand. */
 export const SYNC_BACKUP_KEY = "sudoku_sync_backup";
 
-// The Dailies' saves (sudoku_v1_save_daily, sudoku_v1_save_daily_<level>) stay on this device:
-// v1.2.0 rejects a whole cloud file that holds one (it expects every save slot to be named after a
-// difficulty), and they only resume the same day anyway. X-Sudoku saves (sudoku_v1_save_x_<level>)
-// too, for the same reason: every version before them would reject the file. Display size is per device (a TV and a
-// phone want different ones), and older versions reject any preference that isn't a boolean.
-const localOnly = (key: string) =>
-  key.startsWith("sudoku_v1_save_daily") ||
-  key.startsWith("sudoku_v1_save_x_") ||
-  key === "sudoku_v1_pref_ui_scale";
+// Display size is per device: a TV and a phone want different ones.
+const localOnly = (key: string) => key === "sudoku_v1_pref_ui_scale";
 
 /** The local data as it is synced: everything but the localOnly keys. */
 export function cloudData(local: Record<string, string>): Record<string, string> {
@@ -40,58 +33,135 @@ const parseJson = (text: string | undefined): unknown => {
   }
 };
 
-/**
- * The personal records of `kept` (the copy a sync keeps), with any better best from `replaced`, so
- * neither direction of a conflict costs a record. The running counts stay `kept`'s.
- */
-export function mergedRecords(kept: Record<string, string>, replaced: Record<string, string>) {
-  return mergeRecords(
-    readRecords(parseJson(replaced[RECORDS_KEY])),
-    readRecords(parseJson(kept[RECORDS_KEY])),
-  );
-}
+type Merge = (kept: unknown, replaced: unknown) => unknown;
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const obj = (v: unknown) =>
+  (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+
+/** Unlocked achievements: all of either copy's, each with its first unlock time. */
+const mergeUnlocked: Merge = (kept, replaced) => {
+  const out = { ...obj(kept) };
+  for (const [id, at] of Object.entries(obj(replaced)))
+    out[id] = id in out ? Math.min(num(out[id]), num(at)) : at;
+  return out;
+};
 
 /**
- * The bests (personal records, each level's lesson stars, Spot it times and rushes, the review schedule and
- * its own positions (the newer per technique), basics done) of
- * `kept` merged with
- * `replaced`'s, as entries to
- * write, so neither direction of a sync costs one. Only keys `replaced` holds: otherwise `kept`'s
- * entry already is the best.
+ * The lifetime score. Both copies grew from a common one, so counts take the larger, never the
+ * sum: that could count a win twice.
+ */
+// ponytail: wins made apart on two devices count as the larger share; keep a count per device if
+// that undercount matters.
+const mergeScore: Merge = (kept, replaced) => {
+  const [a, b] = [obj(kept), obj(replaced)];
+  const [rowsA, rowsB] = [obj(a.perDifficulty), obj(b.perDifficulty)];
+  const rows: Record<string, unknown> = { ...rowsA };
+  for (const [key, raw] of Object.entries(rowsB)) {
+    const [x, y] = [obj(rowsA[key]), obj(raw)];
+    const times = [num(x.bestTime), num(y.bestTime)].filter((t) => t > 0);
+    rows[key] = {
+      ...y,
+      ...x,
+      best: Math.max(num(x.best), num(y.best)),
+      wins: Math.max(num(x.wins), num(y.wins)),
+      bestTime: times.length ? Math.min(...times) : 0,
+    };
+  }
+  return {
+    ...b,
+    ...a,
+    total: Math.max(num(a.total), num(b.total)),
+    gamesWon: Math.max(num(a.gamesWon), num(b.gamesWon)),
+    best: mergeStars(a.best, b.best),
+    perDifficulty: rows,
+  };
+};
+
+/** How each progress entry both copies hold becomes one. Any other entry stays the kept copy's. */
+const MERGES: Record<string, Merge> = {
+  [RECORDS_KEY]: (kept, replaced) => mergeRecords(readRecords(replaced), readRecords(kept)),
+  ...Object.fromEntries(Object.values(LESSON_STARS_KEYS).map((key) => [key, mergeStars])),
+  [SPOT_BEST_KEY]: (kept, replaced) => mergeSpotBest(kept, replaced),
+  [RUSH_BEST_KEY]: (kept, replaced) => mergeSpotBest(kept, replaced, Math.max),
+  [REVIEW_KEY]: mergeReview,
+  [POSITIONS_KEY]: mergePositions,
+  [BASICS_KEY]: mergeBasics,
+  sudoku_v1_achievements: mergeUnlocked,
+  sudoku_v1_score: mergeScore,
+  // Counts and lists that only grow, like the stars and the basics.
+  sudoku_v1_zen_wins: mergeStars,
+  sudoku_v1_technique_stats: mergeStars,
+  sudoku_v1_technique_path: mergeBasics,
+  sudoku_v1_weekly_done: mergeBasics,
+};
+
+const sorted = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(sorted)
+    : v && typeof v === "object"
+      ? Object.entries(v)
+          .toSorted(([a], [b]) => (a < b ? -1 : 1))
+          .map(([k, x]) => [k, sorted(x)])
+      : v;
+const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+
+/**
+ * Both copies' progress as entries to write over `kept`, so neither direction of a sync costs any:
+ * MERGES, and finished Dailies `kept` lacks. Only what changes `kept`: an entry rewritten with the
+ * same content would read as a change on every device in turn.
  */
 export function mergedBests(kept: Record<string, string>, replaced: Record<string, string>) {
   const out: Record<string, string> = {};
-  if (replaced[RECORDS_KEY]) out[RECORDS_KEY] = JSON.stringify(mergedRecords(kept, replaced));
-  for (const key of Object.values(LESSON_STARS_KEYS))
-    if (replaced[key])
-      out[key] = JSON.stringify(mergeStars(parseJson(kept[key]), parseJson(replaced[key])));
-  if (replaced[SPOT_BEST_KEY])
-    out[SPOT_BEST_KEY] = JSON.stringify(
-      mergeSpotBest(parseJson(kept[SPOT_BEST_KEY]), parseJson(replaced[SPOT_BEST_KEY])),
-    );
-  if (replaced[RUSH_BEST_KEY])
-    out[RUSH_BEST_KEY] = JSON.stringify(
-      mergeSpotBest(parseJson(kept[RUSH_BEST_KEY]), parseJson(replaced[RUSH_BEST_KEY]), Math.max),
-    );
-  if (replaced[REVIEW_KEY])
-    out[REVIEW_KEY] = JSON.stringify(
-      mergeReview(parseJson(kept[REVIEW_KEY]), parseJson(replaced[REVIEW_KEY])),
-    );
-  if (replaced[POSITIONS_KEY])
-    out[POSITIONS_KEY] = JSON.stringify(
-      mergePositions(parseJson(kept[POSITIONS_KEY]), parseJson(replaced[POSITIONS_KEY])),
-    );
-  if (replaced[BASICS_KEY])
-    out[BASICS_KEY] = JSON.stringify(
-      mergeBasics(parseJson(kept[BASICS_KEY]), parseJson(replaced[BASICS_KEY])),
-    );
+  for (const [key, raw] of Object.entries(replaced)) {
+    const merge = MERGES[key];
+    if (merge) {
+      const before = parseJson(kept[key]);
+      const after = merge(before, parseJson(raw));
+      if (!same(before, after)) out[key] = JSON.stringify(after);
+    } else if (key.startsWith("sudoku_v1_daily_") && !(key in kept)) out[key] = raw;
+  }
   return out;
 }
 
-/** A cloud copy to restore, carrying over this device's localOnly entries and better bests. */
-export function withLocalOnly(file: CloudFile, local: Record<string, string>): CloudFile {
-  const kept = Object.entries(local).filter(([k]) => localOnly(k));
-  const data = { ...file.data, ...Object.fromEntries(kept), ...mergedBests(file.data, local) };
+const SAVE_PREFIX = "sudoku_v1_save_";
+const savedAt = (raw: string) => {
+  const at = obj(parseJson(raw)).savedAt;
+  return typeof at === "number" ? at : Infinity;
+};
+
+/**
+ * Two copies that both moved on, as one: `kept` with both's progress (`mergedBests`), and for each
+ * saved game the one played last. A game only one copy has was started there since `since` (when
+ * this device last synced), or else finished on the other: that one mustn't come back.
+ */
+export function mergeData(
+  kept: Record<string, string>,
+  replaced: Record<string, string>,
+  since: number,
+): Record<string, string> {
+  const out = { ...kept, ...mergedBests(kept, replaced) };
+  for (const key of new Set([...Object.keys(kept), ...Object.keys(replaced)])) {
+    if (!key.startsWith(SAVE_PREFIX)) continue;
+    const [a, b] = [kept[key], replaced[key]];
+    if (a && b) out[key] = savedAt(b) > savedAt(a) ? b : a;
+    else if (savedAt((a ?? b)!) > since) out[key] = (a ?? b)!;
+    else delete out[key];
+  }
+  return out;
+}
+
+/** The last sync's time for `mergeData`. Before `allSaves`, Daily and X games never synced, so a
+ * game the cloud lacks says nothing: 0 keeps them all. */
+export const savesSince = (meta: SyncMeta | null) => (meta?.allSaves ? meta.syncedAt : 0);
+
+/** A cloud copy to restore, merged with this device's progress and keeping its localOnly entries. */
+export function withLocal(
+  file: CloudFile,
+  local: Record<string, string>,
+  since: number,
+): CloudFile {
+  const own = Object.entries(local).filter(([k]) => localOnly(k));
+  const data = { ...mergeData(file.data, cloudData(local), since), ...Object.fromEntries(own) };
   return { ...file, data };
 }
 
@@ -102,6 +172,8 @@ export interface CloudFile extends Backup {
 export interface SyncMeta {
   syncedAt: number;
   syncedHash: string;
+  /** Synced by a version that syncs every saved game (see savesSince). */
+  allSaves?: true;
 }
 
 export type CloudRead =
@@ -116,8 +188,8 @@ type Decision =
   /** Local and cloud already hold the same data; just remember that. */
   | { action: "in-sync"; file: CloudFile }
   | { action: "restore"; file: CloudFile }
-  /** `replaced` is the cloud copy a conflict upload overwrites, to keep locally first. */
-  | { action: "upload"; replaced?: CloudFile }
+  /** The upload itself merges a cloud copy that changed (utils/wavedash). */
+  | { action: "upload" }
   /** Don't upload this session. */
   | { action: "hold" };
 
@@ -206,9 +278,10 @@ export function decide(
   const cloudChanged = cloud.file.updatedAt !== meta?.syncedAt;
   if (!cloudChanged) return localChanged ? { action: "upload" } : { action: "none" };
   if (!localChanged) return { action: "restore", file: cloud.file };
-  // Both moved on since the last sync (or this device never synced): keep the copy with more
-  // progress, measured by the lifetime score, which only ever grows. A tie goes to the cloud.
+  // Both moved on since the last sync (or this device never synced). Progress is merged either way
+  // (mergeData); settings and the running counts come from the copy with more of it, by the
+  // lifetime score, which only ever grows. A tie goes to the cloud.
   return scoreTotal(local) > scoreTotal(cloud.file.data)
-    ? { action: "upload", replaced: cloud.file }
+    ? { action: "upload" }
     : { action: "restore", file: cloud.file };
 }

@@ -429,6 +429,7 @@ watch(
       placements: placements.value,
       technique: boardTech.value,
     });
+    saveGameToCloud();
   },
   { deep: true },
 );

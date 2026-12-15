@@ -201,6 +201,27 @@ test("local progress newer than the last sync is uploaded", async ({ page }) => 
   expect(JSON.parse((await stored(page, "sudoku_v1_score"))!).total).toBe(900);
 });
 
+test("coming back to an app left open shows what was played on another device", async ({
+  page,
+}) => {
+  await fakeWavedash(page);
+  await seedLocal(page, { sudoku_v1_score: scoreJson(100) });
+  await page.goto("/");
+  await expect.poll(async () => (await sdkLog(page)).fileUploads).toBe(1);
+  const reloaded = page.waitForEvent("load");
+  await page.evaluate(
+    (text) => {
+      const { wdLog } = window as unknown as { wdLog: { remote: Record<string, string> } };
+      wdLog.remote["progress.json"] = text;
+      document.dispatchEvent(new Event("visibilitychange")); // the tab is visible: back to it
+    },
+    cloudFile({ sudoku_v1_score: scoreJson(4321) }, 9_999),
+  );
+  await reloaded;
+  await page.getByRole("button", { name: "Statistics" }).click();
+  await expect(page.getByText("4,321").first()).toBeVisible();
+});
+
 test("a corrupt cloud file never touches local progress", async ({ page }) => {
   await fakeWavedash(page, { remote: { "progress.json": "{not json" } });
   await seedLocal(page, { sudoku_v1_score: scoreJson(700) });
