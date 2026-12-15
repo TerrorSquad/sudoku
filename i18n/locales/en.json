@@ -797,6 +797,8 @@
   "explain.finned.col": "In columns {base}, {d} can only go in rows {cover}, apart from the fin at {fins} in box {b}.",
   "explain.finned.link.row": "If the fin isn't {d}, rows {base} and columns {cover} make a plain {fish}. If it is, box {b} gets its {d} from the fin.",
   "explain.finned.link.col": "If the fin isn't {d}, columns {base} and rows {cover} make a plain {fish}. If it is, box {b} gets its {d} from the fin.",
+  "explain.finned.sashimi.row": "One corner is missing, which makes this a Sashimi {fish}. If the fin isn't {d}, columns {cover} still get their {d} from rows {base}. If it is, box {b} gets its {d} from the fin.",
+  "explain.finned.sashimi.col": "One corner is missing, which makes this a Sashimi {fish}. If the fin isn't {d}, rows {cover} still get their {d} from columns {base}. If it is, box {b} gets its {d} from the fin.",
   "explain.finned.result.row": "Either way, a cell of box {b} in columns {cover}, outside rows {base}, can't be {d}: it comes off {cells}.",
   "explain.finned.result.col": "Either way, a cell of box {b} in rows {cover}, outside columns {base}, can't be {d}: it comes off {cells}.",
   "explain.two.row": "In row {n}, {d} has only two spots: columns {at}.",

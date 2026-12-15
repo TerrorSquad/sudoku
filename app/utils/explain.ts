@@ -321,7 +321,12 @@ export function narrate(
         fish: t(`hint.move.${small ? "x-wing" : "swordfish"}.name`),
       };
       say("cells", `finned.${f.kind}`, { ...lines, fins: cells(f.fins) });
-      say("links", `finned.link.${f.kind}`, lines);
+      // Sashimi: a base line with one spot besides the fin has a corner missing, so without the fin
+      // there's no plain fish, though its digits still fill the cover lines.
+      const across = f.kind === "row" ? "r" : "c";
+      const corners = tr.filter((at) => !f.fins.some((q) => q.r === at.r && q.c === at.c));
+      const sashimi = f.base.some((u) => corners.filter((at) => at[across] === u).length < 2);
+      say("links", `finned.${sashimi ? "sashimi" : "link"}.${f.kind}`, lines);
       say("result", `finned.result.${f.kind}`, { ...lines, cells: cells(elCells) });
       break;
     }

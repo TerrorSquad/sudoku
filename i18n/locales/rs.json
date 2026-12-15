@@ -797,6 +797,8 @@
   "explain.finned.col": "U kolonama {base}, {d} može samo u redove {cover}, osim peraja u kvadratu {b}: {fins}.",
   "explain.finned.link.row": "Ako peraj nije {d}, redovi {base} i kolone {cover} čine običan {fish}. Ako jeste, {d} iz kvadrata {b} je u peraju.",
   "explain.finned.link.col": "Ako peraj nije {d}, kolone {base} i redovi {cover} čine običan {fish}. Ako jeste, {d} iz kvadrata {b} je u peraju.",
+  "explain.finned.sashimi.row": "Jedan ugao nedostaje, pa se ovo zove Sashimi {fish}. Ako peraj nije {d}, kolone {cover} i dalje dobijaju {d} iz redova {base}. Ako jeste, {d} iz kvadrata {b} je u peraju.",
+  "explain.finned.sashimi.col": "Jedan ugao nedostaje, pa se ovo zove Sashimi {fish}. Ako peraj nije {d}, redovi {cover} i dalje dobijaju {d} iz kolona {base}. Ako jeste, {d} iz kvadrata {b} je u peraju.",
   "explain.finned.result.row": "U oba slučaja, polje kvadrata {b} u kolonama {cover}, van redova {base}, ne može biti {d}. Briše se iz polja: {cells}.",
   "explain.finned.result.col": "U oba slučaja, polje kvadrata {b} u redovima {cover}, van kolona {base}, ne može biti {d}. Briše se iz polja: {cells}.",
   "explain.two.row": "U redu {n}, {d} ima samo dva mesta: kolone {at}.",
