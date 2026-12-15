@@ -505,4 +505,36 @@ describe("peekMoves", () => {
       expect.objectContaining({ triggers: removal.triggers, technique: removal.technique }),
     );
   });
+
+  it("always offers the next hint's move, however far the pencil marks are ahead", () => {
+    let removals = 0;
+    for (const seed of [3, 7, 12]) {
+      const engine = useSudokuEngine();
+      const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(seed));
+      engine.currentBoard.value = puzzle.map((row) => [...row]);
+      engine.initialBoard.value = puzzle.map((row) => [...row]);
+      engine.solvedBoard.value = solution;
+      engine.autoFillNotes();
+      // The player makes every removal by hand, in the notes only, and fills in the singles.
+      for (let i = 0; i < 200; i++) {
+        engine.resetHintChain();
+        const offered = engine.peekMoves()[0];
+        expect(engine.appliedEliminations.value).toEqual([]); // looking changes nothing
+        const hint = engine.peekHint()?.move;
+        expect(offered).toEqual(hint ?? undefined);
+        if (!hint) break;
+        if (hint.placement) {
+          const { r, c, num } = hint.placement;
+          engine.currentBoard.value[r]![c] = num;
+          engine.clearRelationalNotes(r, c, num);
+        } else {
+          removals++;
+          for (const { r, c, num } of hint.eliminations)
+            engine.notesBoard.value[r]![c]![num] = false;
+        }
+      }
+      expect(engine.checkWinCondition()).toBe(true);
+    }
+    expect(removals).toBeGreaterThan(0);
+  });
 });

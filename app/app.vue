@@ -317,22 +317,25 @@ const lessonsDone = computed(() => {
 });
 // The hint panel's "on this board" list: technique names. Only while no hint is open (below lg the
 // idle panel is just this list, a strip under the numpad); a wrong entry is left out, as the solver
-// takes every digit as true. It reads the player's notes, so a single their marks leave shows up.
+// takes every digit as true. The ones that open as a peek come first (the next hint's technique
+// always among them), then what only the player's notes add, such as a single their marks leave.
 const panelIdle = () => !activeComplexHint.value && currentScreen.value === "game";
 const boardTechniques = computed<TechniqueId[]>(() => {
   if (!panelIdle()) return [];
   const board = rightDigits();
-  return availableTechniques(board, notesEliminations(board, notesBoard.value), gameVariant.value);
+  const noted = notesEliminations(board, notesBoard.value);
+  return [...new Set([...peekable.value, ...availableTechniques(board, noted, gameVariant.value)])];
 });
 // The names that are buttons: a pick opens that move as a hint starting at where to look
 // (`handlePeek`). By the solver's own candidates, as hints are: a name only the player's notes
 // put on the list stays text, since their marks may be a guess (and checking them against the
-// answer would tell which guesses are right).
+// answer would tell which guesses are right). A wrong entry is left out here too, else it could
+// turn every name to text; a pick then points at it first, as Hint does.
 // ponytail: runs the finders a second time per move. Measured in Node: one pass is 0.5 ms (Easy)
 // to 1.4 ms (Expert), so both are about 3 ms a move, 11 ms at 4x CPU throttle, on phones too now
 // that the list shows there. Share one pass, or move it off the move's frame, if that grows.
-const peekMoves = computed<SolveMove[]>(() => (panelIdle() ? engine.peekMoves() : []));
-const peekable = computed(() => peekMoves.value.map((m) => m.technique));
+const peekMoves = computed<SolveMove[]>(() => (panelIdle() ? engine.peekMoves(rightDigits()) : []));
+const peekable = computed(() => [...new Set(peekMoves.value.map((m) => m.technique))]);
 function rightDigits(): Grid {
   return currentBoard.value.map((row, r) =>
     row.map((v, c) => (v && solvedBoard.value[r]![c] && v !== solvedBoard.value[r]![c] ? 0 : v)),
