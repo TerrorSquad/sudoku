@@ -73,6 +73,19 @@ Wavedash SDK now provides one for players on Wavedash. SDK reference: https://do
 
 ## Phase 3: cloud saves (implemented)
 
+**Changed 2026-12-16** (players on several devices lost achievements and unlocks). Where the rest
+of this section differs, this holds:
+
+- A conflict merges progress (`mergeData`) instead of keeping one copy whole; the lifetime score
+  only decides whose settings and running counts stay.
+- Every upload reads the cloud first and merges a copy another device uploaded since, so an app
+  left open can't overwrite it. A slow or failed first sync therefore no longer stops uploads for
+  the session; a slow one finishes behind the app.
+- Coming back to an open app syncs, and reloads it when that changed local data.
+- Moves upload too, within 30 s: a closing app may not let the hidden tab's upload finish.
+- Daily and X-Sudoku games sync. A saved game only one side has is kept if played since the last
+  sync, else it was finished on the other.
+
 - **Payload.** One file, `progress.json`: `createBackup(localStorage)` from `utils/progressBackup.ts`
   (every `sudoku_v1_*` key) plus `updatedAt` (ms at upload). Read back through `parseBackup`, so
   the Settings import's validation guards it too.

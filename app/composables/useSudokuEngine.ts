@@ -141,22 +141,34 @@ export function useSudokuEngine(
   // Silently: unit tests run the engine outside any component.
   onScopeDispose(() => clearTimeout(appliedTimer), true);
 
-  // The next hint worth showing. A gap in the player's notes is never fed to the solver as a
-  // deduction (it may be a guess, or just unfinished notes, and reading it could smuggle in the
-  // answer). Instead, a removal the notes already show counts as done: such a move joins the
-  // chain silently and the solver looks again, so a hint never asks to remove what's gone.
-  function nextUsefulHint(): SolveMove | null {
+  // What the player's notes still leave of a move's removals. A cell without notes shows them all.
+  const todoOf = (move: SolveMove) =>
+    move.eliminations.filter(({ r, c, num }) => {
+      const notes = notesBoard.value[r]![c]!;
+      return !notes.some(Boolean) || notes[num];
+    });
+
+  // The next hint worth showing, and the chain of removals it stands on. A gap in the player's
+  // notes is never fed to the solver as a deduction (it may be a guess, or just unfinished notes,
+  // and reading it could smuggle in the answer). Instead, a removal the notes already show counts
+  // as done: such a move joins the chain silently and the solver looks again, so a hint never asks
+  // to remove what's gone. Changes nothing itself: `peekMoves` reads it on every move.
+  function findUsefulHint(board: Grid): { move: SolveMove | null; chain: DigitAt[] } {
+    const chain = [...appliedEliminations.value];
     for (let i = 0; i < 300; i++) {
-      const move = nextHint(currentBoard.value, appliedEliminations.value, variant.value);
-      if (!move || move.placement) return move;
-      const todo = move.eliminations.filter(({ r, c, num }) => {
-        const notes = notesBoard.value[r]![c]!;
-        return !notes.some(Boolean) || notes[num];
-      });
-      if (todo.length) return { ...move, eliminations: todo };
-      appliedEliminations.value.push(...move.eliminations);
+      const move = nextHint(board, chain, variant.value);
+      if (!move || move.placement) return { move, chain };
+      const todo = todoOf(move);
+      if (todo.length) return { move: { ...move, eliminations: todo }, chain };
+      chain.push(...move.eliminations);
     }
-    return null;
+    return { move: null, chain };
+  }
+
+  function nextUsefulHint(): SolveMove | null {
+    const { move, chain } = findUsefulHint(currentBoard.value);
+    appliedEliminations.value = chain;
+    return move;
   }
 
   // A wrong entry the player made (kept on the board when "Highlight mistakes" is off). The
@@ -553,17 +565,12 @@ export function useSudokuEngine(
   /**
    * The first move of each kind that can be opened as a peek: by the solver's own candidates, like
    * a hint (never the answer key, and never a gap in the player's notes, which may be a guess),
-   * less the removals their notes already show.
+   * less the removals their notes already show. Looks from where the next hint does, past the
+   * moves their notes have finished, so the first one is always that hint.
    */
-  function peekMoves(): SolveMove[] {
-    return movesNow(currentBoard.value, appliedEliminations.value, variant.value)
-      .map((move) => ({
-        ...move,
-        eliminations: move.eliminations.filter(({ r, c, num }) => {
-          const notes = notesBoard.value[r]![c]!;
-          return !notes.some(Boolean) || notes[num];
-        }),
-      }))
+  function peekMoves(board: Grid = currentBoard.value): SolveMove[] {
+    return movesNow(board, findUsefulHint(board).chain, variant.value)
+      .map((move) => ({ ...move, eliminations: todoOf(move) }))
       .filter((m) => m.placement || m.eliminations.length);
   }
 
@@ -573,6 +580,7 @@ export function useSudokuEngine(
    */
   function peekMove(move: SolveMove): string {
     if (findWrongEntry()) return triggerComplexHint();
+    nextUsefulHint(); // the move stands on the same chain of finished removals: keep it
     peeking.value = true;
     peekEarned = !burnt.has(burnKey(move));
     activeMove.value = move;

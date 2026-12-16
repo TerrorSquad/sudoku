@@ -1,6 +1,6 @@
 import { useAchievements } from "../composables/useAchievements";
 import { readPlayerStats } from "../composables/usePlayerStats";
-import { initWavedash, saveToCloud, syncFromCloud } from "../utils/wavedash";
+import { initWavedash, resumeFromCloud, saveToCloud, syncFromCloud } from "../utils/wavedash";
 
 // On Wavedash the platform shows its own loader until init(); elsewhere all of this is a no-op.
 export default defineNuxtPlugin(async (nuxtApp) => {
@@ -10,5 +10,10 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   nuxtApp.hook("app:mounted", () => {
     initWavedash(Object.keys(useAchievements().getUnlocked()), readPlayerStats);
   });
-  document.addEventListener("visibilitychange", () => document.hidden && saveToCloud(true));
+  // Left open here while playing on another device: the screen would show (and save) the old game,
+  // so start over on the synced data.
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) saveToCloud(true);
+    else if (await resumeFromCloud()) location.reload();
+  });
 });

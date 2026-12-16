@@ -47,6 +47,31 @@ describe("narrate", () => {
     });
   }
 
+  it("calls a finned fish with a missing corner Sashimi, never a plain fish", () => {
+    // As reported: 3s in rows 3 and 7, where row 7 column 6, the fourth corner, holds an 8.
+    const move = {
+      technique: "finned-x-wing" as const,
+      tier: 4,
+      digits: [3],
+      eliminations: [{ r: 7, c: 5, num: 3 }],
+      triggers: [
+        { r: 2, c: 1 },
+        { r: 2, c: 5 },
+        { r: 6, c: 1 },
+        { r: 6, c: 4 },
+      ],
+    };
+    const link = (m: typeof move) =>
+      narrate(m, () => true, t, String).find((s) => s.step === "links")!.text;
+    expect(link(move)).toBe(
+      "One corner is missing, which makes this a Sashimi X-Wing. If the fin isn't 3, columns 2 and 6 still get their 3 from rows 3 and 7. If it is, box 8 gets its 3 from the fin.",
+    );
+    // With the corner there it's the ordinary kind.
+    expect(link({ ...move, triggers: [...move.triggers, { r: 6, c: 5 }] })).toContain(
+      "plain X-Wing",
+    );
+  });
+
   it("says whether a pattern is built on rows or on columns", () => {
     for (const id of ["x-wing", "swordfish", "skyscraper", "pointing", "box-line"] as const) {
       const L = lessonFromExample(id)!;

@@ -4,10 +4,11 @@ import {
   cloudData,
   decide,
   hashData,
+  mergeData,
   mergedBests,
-  mergedRecords,
   readCloud,
-  withLocalOnly,
+  savesSince,
+  withLocal,
   type CloudFile,
 } from "../utils/cloudSync";
 
@@ -110,37 +111,107 @@ describe("decide", () => {
 
   it("in a conflict keeps the side with the higher lifetime score; a tie goes to the cloud", () => {
     const meta = synced({ sudoku_v1_score: score(50) }, 5);
-    expect(decide(B, { kind: "ok", file: file(A, 7) }, meta)).toEqual({
-      action: "upload",
-      replaced: file(A, 7),
-    });
+    expect(decide(B, { kind: "ok", file: file(A, 7) }, meta)).toEqual({ action: "upload" });
     expect(decide(A, { kind: "ok", file: file(B, 7) }, meta).action).toBe("restore");
     const sameScore = { ...A, sudoku_v1_pref_sound: "true" };
     expect(decide(sameScore, { kind: "ok", file: file(A, 7) }, meta).action).toBe("restore");
   });
 
   it("treats a device that never synced, with its own progress, as a conflict", () => {
-    expect(decide(B, { kind: "ok", file: file(A, 7) }, null)).toEqual({
-      action: "upload",
-      replaced: file(A, 7),
-    });
+    expect(decide(B, { kind: "ok", file: file(A, 7) }, null)).toEqual({ action: "upload" });
   });
 });
 
-describe("the Daily's and X-Sudoku's saves and the display size stay on the device", () => {
-  const daily = {
-    sudoku_v1_save_daily: "{}",
-    sudoku_v1_save_daily_hard: "{}",
-    sudoku_v1_save_x_medium: "{}",
-    sudoku_v1_pref_ui_scale: "1.5",
+describe("the display size stays on the device", () => {
+  const scale = { sudoku_v1_pref_ui_scale: "1.5" };
+
+  it("is left out of what syncs and survives restoring a cloud copy", () => {
+    expect(cloudData({ ...A, ...scale })).toEqual(A);
+    expect(withLocal(file(B, 5), scale, 0).data).toEqual({ ...B, ...scale });
+  });
+});
+
+describe("progress made on two devices", () => {
+  const json = (v: unknown) => JSON.stringify(v);
+  const one = {
+    sudoku_v1_achievements: json({ "first-win": 10, flawless: 50 }),
+    sudoku_v1_score: json({
+      total: 900,
+      gamesWon: 4,
+      best: { medium: 300 },
+      perDifficulty: { medium: { best: 300, wins: 3, bestTime: 200 } },
+    }),
+    sudoku_v1_zen_wins: json({ easy: 2 }),
+    sudoku_v1_technique_path: json(["naked-single", "hidden-single"]),
+    "sudoku_v1_daily_2026-12-01": json({ completed: true, time: 90, mistakes: 0 }),
+  };
+  const two = {
+    sudoku_v1_achievements: json({ "first-win": 99, "night-owl": 60 }),
+    sudoku_v1_score: json({
+      total: 400,
+      gamesWon: 5,
+      best: { medium: 100, hard: 250 },
+      perDifficulty: {
+        medium: { best: 100, wins: 1, bestTime: 150 },
+        hard: { best: 250, wins: 2, bestTime: 0 },
+      },
+    }),
+    sudoku_v1_zen_wins: json({ easy: 1, hard: 1 }),
+    sudoku_v1_technique_path: json(["naked-single", "pointing"]),
+    "sudoku_v1_daily_2026-12-02": json({ completed: true, time: 80, mistakes: 1 }),
   };
 
-  it("is left out of what syncs (v1.2.0 would call the whole file corrupt)", () => {
-    expect(cloudData({ ...A, ...daily })).toEqual(A);
+  it("keeps every achievement, win and finished Daily, whichever copy is kept", () => {
+    for (const [kept, replaced] of [
+      [one, two],
+      [two, one],
+    ] as const) {
+      const out = mergeData(kept, replaced, 0);
+      const at = (key: string) => JSON.parse(out[key]!);
+      expect(at("sudoku_v1_achievements")).toEqual({
+        "first-win": 10,
+        flawless: 50,
+        "night-owl": 60,
+      });
+      expect(at("sudoku_v1_score")).toEqual({
+        total: 900,
+        gamesWon: 5,
+        best: { medium: 300, hard: 250 },
+        perDifficulty: {
+          medium: { best: 300, wins: 3, bestTime: 150 },
+          hard: { best: 250, wins: 2, bestTime: 0 },
+        },
+      });
+      expect(at("sudoku_v1_zen_wins")).toEqual({ easy: 2, hard: 1 });
+      expect(at("sudoku_v1_technique_path").toSorted()).toEqual([
+        "hidden-single",
+        "naked-single",
+        "pointing",
+      ]);
+      expect(Object.keys(out).filter((k) => k.includes("_daily_"))).toHaveLength(2);
+    }
   });
 
-  it("survives restoring a cloud copy", () => {
-    expect(withLocalOnly(file(B, 5), { ...A, ...daily }).data).toEqual({ ...B, ...daily });
+  it("settles: merging the result again changes nothing, on either device", () => {
+    const merged = mergeData(one, two, 0);
+    expect(mergeData(merged, two, 0)).toEqual(merged);
+    expect(mergeData(merged, mergeData(two, one, 0), 0)).toEqual(merged);
+  });
+
+  it("keeps the game played last, and one started since the sync, not one finished elsewhere", () => {
+    const save = (savedAt: number) => json({ savedAt });
+    const kept = { sudoku_v1_save_easy: save(20), sudoku_v1_save_hard: save(5) };
+    const replaced = {
+      sudoku_v1_save_easy: save(30),
+      sudoku_v1_save_daily: save(25),
+      sudoku_v1_save_x_medium: save(8),
+    };
+    const want = { sudoku_v1_save_easy: save(30), sudoku_v1_save_daily: save(25) };
+    expect(mergeData(kept, replaced, 10)).toEqual(want);
+    expect(mergeData(replaced, kept, 10)).toEqual(want);
+    // Last synced before Daily and X games did: a missing one says nothing, so all are kept.
+    expect(savesSince({ syncedAt: 10, syncedHash: "" })).toBe(0);
+    expect(Object.keys(mergeData(kept, replaced, 0))).toHaveLength(4);
   });
 });
 
@@ -150,14 +221,14 @@ describe("personal records on restore", () => {
   it("keeps a better local best and takes the cloud's running counts", () => {
     const local = { ...A, sudoku_v1_records: rec({ mostInDay: 6, cleanRun: 1, bestCleanRun: 2 }) };
     const cloud = { ...B, sudoku_v1_records: rec({ mostInDay: 2, cleanRun: 4, bestCleanRun: 4 }) };
-    const restored = JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_records!);
+    const restored = JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_records!);
     expect(restored).toMatchObject({ mostInDay: 6, cleanRun: 4, bestCleanRun: 4 });
   });
 
   it("keeps the cloud's better best when a conflict uploads local", () => {
     const local = { sudoku_v1_records: rec({ day: "d2", dayWins: 1, mostInDay: 2, cleanRun: 1 }) };
     const cloud = { sudoku_v1_records: rec({ mostInDay: 7, bestCleanRun: 9, cleanRun: 9 }) };
-    expect(mergedRecords(local, cloud)).toMatchObject({
+    expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_records!)).toMatchObject({
       day: "d2",
       dayWins: 1,
       mostInDay: 7,
@@ -170,12 +241,12 @@ describe("personal records on restore", () => {
     const local = { ...A, sudoku_v1_lesson_stars: rec({ "x-wing": 3, pointing: 1 }) };
     const cloud = { ...B, sudoku_v1_lesson_stars: rec({ pointing: 2, "xy-wing": 1 }) };
     const best = { "x-wing": 3, pointing: 2, "xy-wing": 1 };
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_lesson_stars!)).toEqual(
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_lesson_stars!)).toEqual(
       best,
     );
     expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_lesson_stars!)).toEqual(best);
     // Nothing to bring in from a copy without stars.
-    expect(mergedBests(local, B)).toEqual({});
+    expect(mergedBests(local, { sudoku_v1_pref_sound: "true" })).toEqual({});
   });
 
   it("max-merges each lesson level's stars on its own", () => {
@@ -195,9 +266,7 @@ describe("personal records on restore", () => {
     const local = { ...A, sudoku_v1_spot_best: rec({ Basic: 30.2, Expert: 90 }) };
     const cloud = { ...B, sudoku_v1_spot_best: rec({ Basic: 41, Expert: 75.5, Master: 120 }) };
     const best = { Basic: 30.2, Expert: 75.5, Master: 120 };
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_spot_best!)).toEqual(
-      best,
-    );
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_spot_best!)).toEqual(best);
     expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_spot_best!)).toEqual(best);
   });
 
@@ -205,9 +274,7 @@ describe("personal records on restore", () => {
     const local = { ...A, sudoku_v1_spot_rush: rec({ Basic: 12, Expert: 2 }) };
     const cloud = { ...B, sudoku_v1_spot_rush: rec({ Basic: 7, Expert: 5, Master: 1 }) };
     const best = { Basic: 12, Expert: 5, Master: 1 };
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_spot_rush!)).toEqual(
-      best,
-    );
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_spot_rush!)).toEqual(best);
     expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_spot_rush!)).toEqual(best);
   });
 
@@ -228,7 +295,7 @@ describe("personal records on restore", () => {
       "x-wing": { box: 1, next: "2026-11-16" },
       "later-technique": { box: 2, next: "2026-11-20" },
     };
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_review!)).toEqual(merged);
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_review!)).toEqual(merged);
     expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_review!)).toEqual(merged);
   });
 
@@ -244,7 +311,7 @@ describe("personal records on restore", () => {
     };
     const merged = { "x-wing": pos("2026-11-20"), pointing: pos("2026-11-12") };
     const key = "sudoku_v1_review_positions";
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data[key]!)).toEqual(merged);
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data[key]!)).toEqual(merged);
     expect(JSON.parse(mergedBests(local, cloud)[key]!)).toEqual(merged);
   });
 
@@ -252,7 +319,7 @@ describe("personal records on restore", () => {
     const local = { ...A, sudoku_v1_basics_done: rec(["rule", "notes"]) };
     const cloud = { ...B, sudoku_v1_basics_done: rec(["notes", "scan"]) };
     const all = ["notes", "scan", "rule"];
-    expect(JSON.parse(withLocalOnly(file(cloud, 5), local).data.sudoku_v1_basics_done!)).toEqual(
+    expect(JSON.parse(withLocal(file(cloud, 5), local, 0).data.sudoku_v1_basics_done!)).toEqual(
       all,
     );
     expect(JSON.parse(mergedBests(local, cloud).sudoku_v1_basics_done!)).toEqual([
@@ -264,7 +331,7 @@ describe("personal records on restore", () => {
 
   it("keeps local records the cloud copy doesn't have yet", () => {
     const local = { ...A, sudoku_v1_records: rec({ mostInDay: 3, hardestNoHint: "hard" }) };
-    const restored = JSON.parse(withLocalOnly(file(B, 5), local).data.sudoku_v1_records!);
+    const restored = JSON.parse(withLocal(file(B, 5), local, 0).data.sudoku_v1_records!);
     expect(restored).toMatchObject({ mostInDay: 3, hardestNoHint: "hard" });
   });
 });
