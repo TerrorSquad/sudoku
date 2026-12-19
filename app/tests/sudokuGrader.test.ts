@@ -338,13 +338,15 @@ describe("availableTechniques", () => {
 
 describe("spottedMoves", () => {
   // Takes `marks` out one by one from full notes, and tells what each one named.
-  function takeOut(puzzle: Grid, marks: DigitAt[]): TechniqueId[][] {
+  function takeOut(puzzle: Grid, marks: DigitAt[], idle = false): TechniqueId[][] {
     const notes = getGridCandidates(puzzle).map((row) =>
       row.map((cs) => Array.from({ length: 10 }, (_v, n) => cs.includes(n))),
     );
     const trail: boolean[][][][] = [];
     return marks.map((e) => {
-      trail.push(notes.map((row) => row.map((cell) => [...cell])));
+      const step = () => trail.push(notes.map((row) => row.map((cell) => [...cell])));
+      step();
+      if (idle) step(); // a step that changed nothing
       const named = spottedMoves(puzzle, trail, e).map((m) => m.technique);
       notes[e.r]![e.c]![e.num] = false;
       return named;
@@ -357,6 +359,20 @@ describe("spottedMoves", () => {
     const named = takeOut(puzzle, move.eliminations);
     expect(named.slice(0, -1).flat()).toEqual([]);
     expect(named.at(-1)![0]).toBe(move.technique);
+  });
+
+  it("a step that changed nothing doesn't end the run", () => {
+    let tried = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const { puzzle } = generatePuzzle(54, makeRng(seed));
+      for (const move of allMoves(puzzle)) {
+        if (move.technique !== "hidden-triple" || move.eliminations.length < 3) continue;
+        const marks = move.eliminations;
+        tried++;
+        expect(takeOut(puzzle, marks, true).at(-1)).toEqual(takeOut(puzzle, marks).at(-1));
+      }
+    }
+    expect(tried).toBeGreaterThan(5);
   });
 
   it("always has the hidden pair the player worked out, before the bigger subset beside it", () => {

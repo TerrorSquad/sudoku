@@ -360,8 +360,9 @@ const progress = computed(() => {
 // Right digits quickly one after another. Not in Zen, and not with "Highlight mistakes" off, where
 // it would tell which entries are right.
 const { combo, hitCombo, endCombo } = useCombo();
+const combosOn = computed(() => showCombos.value && !gameZen.value && highlightErrors.value);
 function comboAt(r: number, c: number) {
-  if (!showCombos.value || gameZen.value || !highlightErrors.value) return;
+  if (!combosOn.value) return;
   const n = hitCombo(r, c);
   if (n >= COMBO_MIN) cue("combo", Math.min(n - COMBO_MIN + 1, 8));
 }
@@ -795,6 +796,7 @@ function handleInputNumber(num: number) {
   const { r, c } = selectedCell.value;
 
   if (initialBoard.value[r]![c] !== 0) return;
+  if (notesMode.value && currentBoard.value[r]![c] !== 0) return; // no note there, no undo step
   boardTechOpen.value = false; // read by now: it gives the board back
 
   // Manual entry dismisses any active step-by-step hint and resets the hint
@@ -806,7 +808,6 @@ function handleInputNumber(num: number) {
   saveHistory();
 
   if (notesMode.value) {
-    if (currentBoard.value[r]![c] !== 0) return;
     const spot = notesBoard.value[r]![c]![num] ? spottedBy(r, c, num) : [];
     notesBoard.value[r]![c]![num] = !notesBoard.value[r]![c]![num];
     if (spot.length) showSpotted(spot as [SolveMove, ...SolveMove[]]);
@@ -1081,6 +1082,7 @@ const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 async function handleFinish() {
   const path = finishPath.value;
   if (!path || finishing.value || isPaused.value) return;
+  endCombo();
   finishing.value = true;
   clockHolds.add("finished");
   cancelComplexHint();
@@ -1216,6 +1218,7 @@ function exitToMenu() {
 function undo() {
   if (showModal.value || practiceLoading.value) return;
   const before = currentBoard.value.map((row) => [...row]);
+  endCombo();
   undoMove();
   logRestored(before);
 }
@@ -1489,7 +1492,7 @@ onUnmounted(() => {
               :show-mistakes="highlightErrors && !gameZen"
               :hints="showHints && !gameZen ? hintsUsed : 0"
               :progress="progress"
-              :combo="combo >= COMBO_MIN ? combo : 0"
+              :combo="combosOn && combo >= COMBO_MIN ? combo : 0"
               :difficulty="difficultyLabel"
               @toggle-pause="!finishing && togglePause()"
               @turn="turn++"

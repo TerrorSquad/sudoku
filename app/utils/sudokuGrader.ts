@@ -1280,11 +1280,21 @@ export function movesNow(
   const s = stateWith(board, appliedEliminations, variant);
   const out: SolveMove[] = [];
   for (const find of FINDERS) {
-    for (const move of find(s)) {
-      if (out.some((m) => m.technique === move.technique) || !wanted(move)) continue;
-      out.push(move);
-      if (find !== findBoxLineMove) break; // the one finder of two techniques
-    }
+    let turnedDown = false;
+    const take = (moves: Iterable<SolveMove>) => {
+      for (const move of moves) {
+        if (out.some((m) => m.technique === move.technique)) continue;
+        if (!wanted(move)) {
+          turnedDown = true;
+          continue;
+        }
+        out.push(move);
+        if (find !== findBoxLineMove) return; // the one finder of two techniques
+      }
+    };
+    take(find(s));
+    // It gives its shortest chain only: that one turned down, any other will do.
+    if (find === findXYChainMove && turnedDown) take(find(s, true));
   }
   return out;
 }
@@ -1301,8 +1311,8 @@ export function allMoves(
 
 const sameMark = (a: DigitAt, b: DigitAt) => a.r === b.r && a.c === b.c && a.num === b.num;
 
-/** The one pencil mark that went between two sets of notes, or null for any other change. */
-function markGone(before: boolean[][][], after: boolean[][][]): DigitAt | null {
+/** The pencil mark that went between two sets of notes; "same" for no change, null for any other. */
+function markGone(before: boolean[][][], after: boolean[][][]): DigitAt | "same" | null {
   let gone: DigitAt | null = null;
   for (let r = 0; r < 9; r++)
     for (let c = 0; c < 9; c++)
@@ -1311,8 +1321,12 @@ function markGone(before: boolean[][][], after: boolean[][][]): DigitAt | null {
         if (gone || !before[r]![c]![num]) return null;
         gone = { r, c, num };
       }
-  return gone;
+  return gone ?? "same";
 }
+
+// A run is read again with each mark taken out of it: what a step's board held is kept by its
+// notes, a history snapshot nothing changes, so a removal works out only the newest step.
+const movesOf = new WeakMap<boolean[][][], SolveMove[]>();
 
 /**
  * The technique a player just finished by hand by taking out pencil mark `removed`, or null. The
@@ -1333,7 +1347,10 @@ export function spottedMoves(
   let spotted: SolveMove[] = [];
   for (let i = trail.length - 1; i >= 0; i--) {
     // A single takes every other mark out of its cell.
-    const explains = allMoves(board, notesEliminations(board, trail[i]!), variant).filter((m) =>
+    const notes = trail[i]!;
+    const moves = movesOf.get(notes) ?? allMoves(board, notesEliminations(board, notes), variant);
+    movesOf.set(notes, moves);
+    const explains = moves.filter((m) =>
       run.every((g) =>
         m.placement
           ? m.placement.r === g.r && m.placement.c === g.c && m.placement.num !== g.num
@@ -1343,8 +1360,13 @@ export function spottedMoves(
     if (!explains.length) break;
     const done = (m: SolveMove) => !m.placement && m.eliminations.length === run.length;
     spotted = done(explains[0]!) ? explains.filter(done) : [];
-    const gone = i && markGone(trail[i - 1]!, trail[i]!);
-    if (!gone) break;
+    // A step that changed nothing (an erase on an empty cell) doesn't end the run.
+    let gone: ReturnType<typeof markGone> = "same";
+    while (i && gone === "same") {
+      gone = markGone(trail[i - 1]!, trail[i]!);
+      if (gone === "same") i--;
+    }
+    if (!gone || gone === "same") break;
     run.push(gone);
   }
   return spotted.filter((m, i) => spotted.findIndex((o) => o.technique === m.technique) === i);
