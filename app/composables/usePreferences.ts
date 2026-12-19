@@ -36,6 +36,16 @@ function create() {
     /** Tap a digit first, then tap cells to place it (faster on touch screens). */
     digitFirst: pref("digit_first", false),
     showTimer: pref("show_timer", true),
+    /** The hints used, beside the mistakes, from the first one on. */
+    showHints: pref("show_hints", true),
+    /** The line along the dashboard that fills with the board, and the cells left. */
+    showProgress: pref("show_progress", true),
+    /** The badge for right digits placed quickly one after another. */
+    showCombos: pref("show_combos", true),
+    /** The idle hint panel: the techniques on the board and "Can this go?". An open hint shows anyway. */
+    showHintPanel: pref("show_hint_panel", true),
+    /** The wide-screen sidebar with the game keys and what the colours mean. */
+    showShortcuts: pref("show_shortcuts", true),
     mistakeLimit: pref<MistakeLimit>("mistake_limit", 3),
     /** Off = wrong entries are not marked; mistakes still count toward the score. */
     highlightErrors: pref("highlight_errors", true),

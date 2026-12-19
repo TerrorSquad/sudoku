@@ -13,6 +13,11 @@ const {
   hapticsEnabled,
   digitFirst,
   showTimer,
+  showHints,
+  showProgress,
+  showCombos,
+  showHintPanel,
+  showShortcuts,
   mistakeLimit,
   highlightErrors,
   hintStyle,
@@ -192,11 +197,6 @@ const style = computed({
         </label>
 
         <label class="s-row">
-          <span class="s-label">{{ $t("settings.showTimer") }}</span>
-          <USwitch v-model="showTimer" />
-        </label>
-
-        <label class="s-row">
           <span>
             <span class="s-label">{{ $t("settings.mistakeLimit") }}</span>
             <span v-if="inGame" class="s-hint">{{ $t("settings.lockedInGame") }}</span>
@@ -255,6 +255,55 @@ const style = computed({
             {{ $t("settings.tourButton") }}
           </button>
         </div>
+
+        <h2 class="mt-3 text-[0.8125rem] font-bold text-zinc-600 dark:text-zinc-400">
+          {{ $t("settings.groupScreen") }}
+        </h2>
+
+        <label class="s-row">
+          <span class="s-label">{{ $t("settings.showTimer") }}</span>
+          <USwitch v-model="showTimer" />
+        </label>
+
+        <label class="s-row">
+          <span>
+            <span class="s-label">{{ $t("settings.showHints") }}</span>
+            <span class="s-hint">{{ $t("settings.showHintsHint") }}</span>
+          </span>
+          <USwitch v-model="showHints" />
+        </label>
+
+        <label class="s-row">
+          <span>
+            <span class="s-label">{{ $t("settings.showProgress") }}</span>
+            <span class="s-hint">{{ $t("settings.showProgressHint") }}</span>
+          </span>
+          <USwitch v-model="showProgress" />
+        </label>
+
+        <label class="s-row">
+          <span>
+            <span class="s-label">{{ $t("settings.showCombos") }}</span>
+            <span class="s-hint">{{ $t("settings.showCombosHint") }}</span>
+          </span>
+          <USwitch v-model="showCombos" />
+        </label>
+
+        <label class="s-row">
+          <span>
+            <span class="s-label">{{ $t("settings.showHintPanel") }}</span>
+            <span class="s-hint">{{ $t("settings.showHintPanelHint") }}</span>
+          </span>
+          <USwitch v-model="showHintPanel" />
+        </label>
+
+        <label class="s-row">
+          <span>
+            <span class="s-label">{{ $t("settings.showShortcuts") }}</span>
+            <span class="s-hint">{{ $t("settings.showShortcutsHint") }}</span>
+          </span>
+          <USwitch v-model="showShortcuts" />
+        </label>
 
         <h2 class="mt-3 text-[0.8125rem] font-bold text-zinc-600 dark:text-zinc-400">
           {{ $t("settings.groupFeedback") }}

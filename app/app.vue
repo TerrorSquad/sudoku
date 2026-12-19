@@ -29,6 +29,11 @@ const {
   hapticsEnabled,
   digitFirst,
   showTimer,
+  showHints,
+  showProgress,
+  showCombos,
+  showHintPanel,
+  showShortcuts,
   mistakeLimit,
   highlightErrors,
   hintStyle,
@@ -76,11 +81,12 @@ const CUES = {
   unlock: [playUnlock, null],
   digit: [playDigitDone, "digit"],
   tick: [playTick, null],
+  combo: [playTick, null],
   stamp: [playStamp, "stamp"],
 } as const;
 // `arg` tunes the sound: the digit for a placement, units completed at once and the digit for a
 // completion, the digit and those units for a finished digit (it waits for their chord), the
-// star's number for a tick.
+// star's number for a tick, how far past its first badge a combo is.
 function cue(kind: keyof typeof CUES, ...arg: number[]) {
   const [sound, vibration] = CUES[kind];
   if (soundEnabled.value) (sound as (...a: number[]) => void)(...arg);
@@ -319,7 +325,8 @@ const lessonsDone = computed(() => {
 // idle panel is just this list, a strip under the numpad); a wrong entry is left out, as the solver
 // takes every digit as true. The ones that open as a peek come first (the next hint's technique
 // always among them), then what only the player's notes add, such as a single their marks leave.
-const panelIdle = () => !activeComplexHint.value && currentScreen.value === "game";
+const panelIdle = () =>
+  showHintPanel.value && !activeComplexHint.value && currentScreen.value === "game";
 const boardTechniques = computed<TechniqueId[]>(() => {
   if (!panelIdle()) return [];
   const board = rightDigits();
@@ -340,6 +347,23 @@ function rightDigits(): Grid {
   return currentBoard.value.map((row, r) =>
     row.map((v, c) => (v && solvedBoard.value[r]![c] && v !== solvedBoard.value[r]![c] ? 0 : v)),
   );
+}
+
+// Cells filled in of those to fill. By the numpad's own counts, so with "Highlight mistakes" off a
+// wrong digit counts like any other and the line tells nothing.
+const progress = computed(() => {
+  if (!showProgress.value) return null;
+  const given = initialBoard.value.flat().filter(Boolean).length;
+  return { done: numberCounts.value.reduce((a, b) => a + b, 0) - given, total: 81 - given };
+});
+
+// Right digits quickly one after another. Not in Zen, and not with "Highlight mistakes" off, where
+// it would tell which entries are right.
+const { combo, hitCombo, endCombo } = useCombo();
+function comboAt(r: number, c: number) {
+  if (!showCombos.value || gameZen.value || !highlightErrors.value) return;
+  const n = hitCombo(r, c);
+  if (n >= COMBO_MIN) cue("combo", Math.min(n - COMBO_MIN + 1, 8));
 }
 
 // "You spotted it": a technique the player finished by hand (its last pencil mark taken out), drawn
@@ -605,6 +629,7 @@ function beginGame(
       ([id, n]) => ACADEMY_TECHNIQUES.some((x) => x.id === id) && Number.isInteger(n) && n > 0,
     ),
   );
+  endCombo();
   spottedSeen.clear();
   spotted.value = null;
   placements.value = save ? restorePlacements(save) : [];
@@ -794,6 +819,7 @@ function handleInputNumber(num: number) {
       const conflicts = engine.getConflictCells(r, c, num);
       if (num !== solvedBoard.value[r]![c] || conflicts.length > 0) {
         mistakes.value++;
+        endCombo();
         // The first mistake ends the clean run now: abandoning the game mustn't save it.
         if (mistakes.value === 1 && countsForRecords()) records.recordMistake();
         // With "Highlight mistakes" off the entry stays unmarked and can't end the game;
@@ -849,7 +875,11 @@ function handleInputNumber(num: number) {
         logPlacement({ r, c, num });
         // The ripple and its chime confirm correctness, so they're off with mistake highlighting.
         // A winning move gets the win's wave and cue alone, not three stacked on each other.
-        if (!checkWin() && highlightErrors.value) flashCompletedUnits(r, c);
+        if (checkWin()) endCombo();
+        else {
+          comboAt(r, c);
+          if (highlightErrors.value) flashCompletedUnits(r, c);
+        }
       }
     }
   }
@@ -867,6 +897,7 @@ function afterHint(
   const tech = move?.technique; // none for a wrong-entry hint
   const placed = move?.placement;
   if (tech && stuck) techniquePath.rememberStuck(tech, stuck);
+  endCombo();
   engine.showApplied(move);
   if (placed) logPlacement(placed);
   // Not for a pattern the player found themselves on a peek: that wasn't help.
@@ -966,9 +997,11 @@ function openPeek(move: SolveMove | null | undefined) {
 const techniqueStrip = computed(
   () => boardTechniques.value.length > 0 && !nudge.value && !isPaused.value,
 );
+// With the panel off (Settings) and no hint open, its column goes and the board sits in the middle.
+const hintColumn = computed(() => showHintPanel.value || !!activeComplexHint.value);
 const canGoDigits = computed(() => {
   const at = selectedCell.value;
-  if (!at || activeComplexHint.value || isPaused.value || finishing.value) return [];
+  if (!at || !panelIdle() || isPaused.value || finishing.value) return [];
   if (currentBoard.value[at.r]![at.c]) return [];
   return notesBoard.value[at.r]![at.c]!.flatMap((on, n) => (on ? [n] : []));
 });
@@ -1429,10 +1462,21 @@ onUnmounted(() => {
         >
           <!-- Screen readers hear what sighted players see on the board: "Wrong digit here!" etc. -->
           <p class="sr-only" aria-live="polite">{{ announcement }}</p>
-          <GameLegend :diagonal="gameVariant === 'x'" :theme="boardTheme" />
+          <GameLegend v-if="showShortcuts" :diagonal="gameVariant === 'x'" :theme="boardTheme" />
 
           <!-- Center / main game column -->
-          <div class="flex w-full flex-col 3xl:col-span-1 lg:gap-3 lg:max-3xl:col-span-7">
+          <div
+            class="flex w-full flex-col lg:gap-3"
+            :class="[
+              hintColumn
+                ? 'lg:max-3xl:col-span-7'
+                : 'lg:max-3xl:col-span-12 lg:max-3xl:mx-auto lg:max-3xl:w-7/12',
+              // Nothing on either side: as wide as between them, in the middle.
+              hintColumn || showShortcuts
+                ? '3xl:col-start-2'
+                : '3xl:col-span-3 3xl:mx-auto 3xl:w-[calc(100%-44.25rem)]',
+            ]"
+          >
             <GameDashboard
               :formatted-time="timer.formatTime(timer.timerSeconds.value)"
               :is-paused="isPaused"
@@ -1443,6 +1487,9 @@ onUnmounted(() => {
               :challenge="challengeTarget > 0 && activeDifficulty === 'custom'"
               :past-best="bestTime > 0 && timer.timerSeconds.value > bestTime"
               :show-mistakes="highlightErrors && !gameZen"
+              :hints="showHints && !gameZen ? hintsUsed : 0"
+              :progress="progress"
+              :combo="combo >= COMBO_MIN ? combo : 0"
               :difficulty="difficultyLabel"
               @toggle-pause="!finishing && togglePause()"
               @turn="turn++"
@@ -1605,9 +1652,11 @@ onUnmounted(() => {
             :class="
               activeComplexHint || techniqueStrip || canGoDigits.length
                 ? 'block'
-                : 'hidden lg:block'
+                : hintColumn
+                  ? 'hidden lg:block'
+                  : 'hidden'
             "
-            class="text-sm font-medium 3xl:col-span-1 3xl:min-w-0 lg:sticky lg:top-3 lg:max-3xl:col-span-5"
+            class="text-sm font-medium 3xl:col-start-3 3xl:min-w-0 lg:sticky lg:top-3 lg:max-3xl:col-span-5"
           >
             <SideExplanationPanel
               ref="hintPanel"

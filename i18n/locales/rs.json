@@ -998,5 +998,20 @@
   "challenge.lost": "Prijatelj je bio brži za {time}. Još jednom?",
   "challenge.tie": "🏁 Nerešeno sa prijateljem, u sekund!",
   "pad.game": "A upiši · LB/RB cifra · X beleške · B obriši · Y pomoć · LT istorija · RT okreni · Start pauza",
-  "pad.academy": "A izaberi · X upiši cifru · LB/RB cifra · Y pokaži · B nazad"
+  "pad.academy": "A izaberi · X upiši cifru · LB/RB cifra · Y pokaži · B nazad",
+  "game.left": "još {n}",
+  "game.progress": "Napredak",
+  "game.hintsUsed": "Iskorišćeni nagoveštaji: {n}",
+  "game.combo": "×{n} u nizu",
+  "settings.groupScreen": "Ekran igre",
+  "settings.showHints": "Prikaži broj nagoveštaja",
+  "settings.showHintsHint": "Mali brojač pored grešaka, od prvog nagoveštaja. U Zen igrama ga nema.",
+  "settings.showProgress": "Prikaži napredak",
+  "settings.showProgressHint": "Linija koja se puni kako rešavaš tablu i broj preostalih polja.",
+  "settings.showCombos": "Nizovi",
+  "settings.showCombosHint": "Oznaka kad brzo upišeš tri ili više tačnih cifara zaredom. Ne donosi dodatne poene. Nema je u Zen igrama ni kad greške nisu označene.",
+  "settings.showHintPanel": "Prikaži panel za nagoveštaje",
+  "settings.showHintPanelHint": "Tehnike koje su na tabli i pitanje „Može li da se obriše?“. Nagoveštaj koji zatražiš otvara se u svakom slučaju.",
+  "settings.showShortcuts": "Prikaži prečice",
+  "settings.showShortcutsHint": "Spisak tastera i boja pored table, na širokim ekranima. Taster ? uvek otvara spisak tastera."
 }
