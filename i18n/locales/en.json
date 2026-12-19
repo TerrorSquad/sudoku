@@ -40,6 +40,7 @@
   "game.turn": "Turn the board",
   "game.newBoard": "New board loaded!",
   "game.spotted": "You spotted it: {name}",
+  "game.spottedOr": "{a} or {b}",
   "game.notesFilled": "Notes auto-filled!",
   "game.cellFilled": "Digit placed.",
   "game.instantApplied": "Step applied.",

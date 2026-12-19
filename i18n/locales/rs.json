@@ -40,6 +40,7 @@
   "game.turn": "Okreni tablu",
   "game.newBoard": "Nova tabla učitana!",
   "game.spotted": "Uočio si: {name}",
+  "game.spottedOr": "{a} ili {b}",
   "game.notesFilled": "Beleške automatski popunjene!",
   "game.cellFilled": "Cifra upisana.",
   "game.instantApplied": "Korak primenjen.",

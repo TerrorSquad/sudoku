@@ -345,32 +345,37 @@ function rightDigits(): Grid {
 // "You spotted it": a technique the player finished by hand (its last pencil mark taken out), drawn
 // in pen over the board for a moment and named. Once per technique per game, so a common one
 // doesn't keep interrupting.
-const spotted = ref<{ technique: TechniqueId; marks: Mark[]; found: boolean } | null>(null);
+const spotted = ref<{ text: string; marks: Mark[] } | null>(null);
 const spottedSeen = new Set<TechniqueId>();
 let spottedTimeout: ReturnType<typeof setTimeout> | undefined;
-// Before the mark goes: the move is read off the notes that still hold it.
-function spottedBy(r: number, c: number, num: number): SolveMove | null {
-  const move = spottedMove(rightDigits(), notesBoard.value, { r, c, num }, gameVariant.value);
-  return move && !spottedSeen.has(move.technique) ? move : null;
+// Before the mark goes, its step already in the history: the moves are read off the notes that
+// still hold it, and off the steps on this same board before it.
+function spottedBy(r: number, c: number, num: number): SolveMove[] {
+  const steps = toRaw(boardHistory.value);
+  const same = (b: Grid) =>
+    b.every((row, y) => row.every((v, x) => v === currentBoard.value[y]![x]));
+  const trail = steps.slice(steps.findLastIndex((s) => !same(s.board)) + 1).map((s) => s.notes);
+  const moves = spottedMoves(rightDigits(), trail, { r, c, num }, gameVariant.value);
+  return moves[0] && !spottedSeen.has(moves[0].technique) ? moves : [];
 }
-function showSpotted(move: SolveMove) {
+// Drawn as the easiest of them. Others that take out the same marks (a hidden pair is often also a
+// naked triple) can't be told apart from it, so one is named too: the board's own, else the next.
+function showSpotted([move, ...same]: [SolveMove, ...SolveMove[]]) {
   spottedSeen.add(move.technique);
   const found = move.technique === featured.value;
+  const other = found ? null : (same.find((m) => m.technique === featured.value) ?? same[0]);
+  const nameOf = (m: SolveMove) => t(`hint.move.${m.technique}.name`);
+  const name = other ? t("game.spottedOr", { a: nameOf(move), b: nameOf(other) }) : nameOf(move);
   const notes = notesBoard.value;
   const cands = getGridCandidates(currentBoard.value, gameVariant.value);
   const noted = (r: number, c: number) => notes[r]![c]!.some(Boolean);
   const has = (r: number, c: number, n: number) =>
     noted(r, c) ? !!notes[r]![c]![n] : cands[r]![c]!.includes(n);
   spotted.value = {
-    technique: move.technique,
+    text: t(found ? "game.spottedBoard" : "game.spotted", { name }),
     marks: withGhosts(patternMarks(move, has, true), noted),
-    found,
   };
-  say(
-    t(found ? "game.spottedBoard" : "game.spotted", {
-      name: t(`hint.move.${move.technique}.name`),
-    }),
-  );
+  say(spotted.value.text);
   cue("unlock");
   clearTimeout(spottedTimeout);
   spottedTimeout = setTimeout(() => (spotted.value = null), 2800);
@@ -777,9 +782,9 @@ function handleInputNumber(num: number) {
 
   if (notesMode.value) {
     if (currentBoard.value[r]![c] !== 0) return;
-    const spot = notesBoard.value[r]![c]![num] ? spottedBy(r, c, num) : null;
+    const spot = notesBoard.value[r]![c]![num] ? spottedBy(r, c, num) : [];
     notesBoard.value[r]![c]![num] = !notesBoard.value[r]![c]![num];
-    if (spot) showSpotted(spot);
+    if (spot.length) showSpotted(spot as [SolveMove, ...SolveMove[]]);
   } else {
     if (currentBoard.value[r]![c] === num) {
       currentBoard.value[r]![c] = 0;
@@ -1000,7 +1005,7 @@ function askCanGo(num: number) {
     return say(canGoAnswer.value);
   }
   const clash = engine.getConflictCells(at.r, at.c, num)[0] ?? null;
-  const move = clash ? null : removerOf(engine.peekMoves(), { ...at, num });
+  const move = clash ? null : removerOf(engine.peekMoves(undefined, true), { ...at, num });
   // Told which technique takes the mark out, taking it out isn't spotting it.
   if (move) spottedSeen.add(move.technique);
   canGo.value = { num, clash, move };
@@ -1478,13 +1483,9 @@ onUnmounted(() => {
                   v-if="spotted"
                   aria-hidden="true"
                   data-testid="spotted"
-                  class="pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2 border border-emerald-600/40 bg-emerald-50 px-3 py-1 text-sm font-bold whitespace-nowrap text-emerald-800 shadow-md dark:border-emerald-400/40 dark:bg-emerald-950 dark:text-emerald-200"
+                  class="pointer-events-none absolute top-2 left-1/2 z-30 w-max max-w-full -translate-x-1/2 border border-emerald-600/40 bg-emerald-50 px-3 py-1 text-center text-sm font-bold text-emerald-800 shadow-md dark:border-emerald-400/40 dark:bg-emerald-950 dark:text-emerald-200"
                 >
-                  {{
-                    $t(spotted.found ? "game.spottedBoard" : "game.spotted", {
-                      name: $t(`hint.move.${spotted.technique}.name`),
-                    })
-                  }}
+                  {{ spotted.text }}
                 </p>
               </Transition>
               <!-- On the board's top edge, so it never moves the board; tap for the lesson. -->

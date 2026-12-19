@@ -10,11 +10,12 @@ import {
   solveBoard,
 } from "../utils/sudokuCore";
 import {
+  allMoves,
   availableTechniques,
   featuredTechnique,
   movesNow,
   removerOf,
-  spottedMove,
+  spottedMoves,
   techniqueFor,
   notesEliminations,
   solveLogically,
@@ -28,6 +29,7 @@ import {
   STUCK,
   type DigitAt,
   type SolveMove,
+  type TechniqueId,
 } from "../utils/sudokuGrader";
 
 const grade = (d: string, seed: number) => generateGradedPuzzle(d, makeRng(seed)).grade;
@@ -334,19 +336,49 @@ describe("availableTechniques", () => {
   });
 });
 
-describe("spottedMove", () => {
-  it("names a technique when the player takes out its last pencil mark, not before", () => {
-    const { puzzle } = generateGradedPuzzle("expert", makeRng(3));
-    const cands = getGridCandidates(puzzle);
-    const notes = cands.map((row) =>
+describe("spottedMoves", () => {
+  // Takes `marks` out one by one from full notes, and tells what each one named.
+  function takeOut(puzzle: Grid, marks: DigitAt[]): TechniqueId[][] {
+    const notes = getGridCandidates(puzzle).map((row) =>
       row.map((cs) => Array.from({ length: 10 }, (_v, n) => cs.includes(n))),
     );
+    const trail: boolean[][][][] = [];
+    return marks.map((e) => {
+      trail.push(notes.map((row) => row.map((cell) => [...cell])));
+      const named = spottedMoves(puzzle, trail, e).map((m) => m.technique);
+      notes[e.r]![e.c]![e.num] = false;
+      return named;
+    });
+  }
+
+  it("names a technique when the player takes out its last pencil mark, not before", () => {
+    const { puzzle } = generateGradedPuzzle("expert", makeRng(3));
     const move = movesNow(puzzle).find((m) => m.tier >= 2 && m.eliminations.length >= 2)!;
-    const [first, ...rest] = move.eliminations;
-    expect(spottedMove(puzzle, notes, first!)).toBeNull();
-    for (const e of rest.slice(0, -1).concat(first!)) notes[e.r]![e.c]![e.num] = false;
-    const last = rest.at(-1)!;
-    expect(spottedMove(puzzle, notes, last)?.technique).toBe(move.technique);
+    const named = takeOut(puzzle, move.eliminations);
+    expect(named.slice(0, -1).flat()).toEqual([]);
+    expect(named.at(-1)![0]).toBe(move.technique);
+  });
+
+  it("always has the hidden pair the player worked out, before the bigger subset beside it", () => {
+    let pairs = 0;
+    let twins = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const { puzzle } = generatePuzzle(54, makeRng(seed));
+      // Every one on the board, not only the first a finder meets.
+      for (const move of allMoves(puzzle)) {
+        if (move.technique !== "hidden-pair" || move.eliminations.length < 3) continue;
+        const named = takeOut(puzzle, move.eliminations).at(-1)!;
+        if (!named.length) continue; // an easier move takes these marks out and more besides
+        pairs++;
+        expect(named).toContain("hidden-pair");
+        const bigger = named.findIndex((id) => /triple|quad/.test(id));
+        if (bigger < 0) continue;
+        twins++;
+        expect(named.indexOf("hidden-pair")).toBeLessThan(bigger);
+      }
+    }
+    expect(pairs).toBeGreaterThan(10);
+    expect(twins).toBeGreaterThan(3);
   });
 });
 
