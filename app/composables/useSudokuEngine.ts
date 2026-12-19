@@ -17,6 +17,7 @@ import {
 import {
   generateGradedPuzzle,
   nextHint,
+  allMoves,
   movesNow,
   patternCells,
   patternUnit,
@@ -566,12 +567,16 @@ export function useSudokuEngine(
    * The first move of each kind that can be opened as a peek: by the solver's own candidates, like
    * a hint (never the answer key, and never a gap in the player's notes, which may be a guess),
    * less the removals their notes already show. Looks from where the next hint does, past the
-   * moves their notes have finished, so the first one is always that hint.
+   * moves their notes have finished, so the first one is always that hint. `all`: every move of
+   * each kind, for "Can this go?", whose mark may be only a second X-Wing's to remove.
    */
-  function peekMoves(board: Grid = currentBoard.value): SolveMove[] {
-    return movesNow(board, findUsefulHint(board).chain, variant.value)
-      .map((move) => ({ ...move, eliminations: todoOf(move) }))
-      .filter((m) => m.placement || m.eliminations.length);
+  function peekMoves(board: Grid = currentBoard.value, all = false): SolveMove[] {
+    const { chain } = findUsefulHint(board);
+    const useful = (m: SolveMove) => !!m.placement || todoOf(m).length > 0;
+    const moves = all
+      ? allMoves(board, chain, variant.value).filter(useful)
+      : movesNow(board, chain, variant.value, useful);
+    return moves.map((move) => ({ ...move, eliminations: todoOf(move) }));
   }
 
   /**

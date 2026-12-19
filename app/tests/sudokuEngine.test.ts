@@ -10,7 +10,7 @@ import type { Grid } from "../types/sudoku";
 import { useSudokuEngine } from "../composables/useSudokuEngine";
 import { circled } from "../utils/patternMarks";
 import { makeRng, solveBoard } from "../utils/sudokuCore";
-import { generateGradedPuzzle, nextHint, patternCells } from "../utils/sudokuGrader";
+import { allMoves, generateGradedPuzzle, nextHint, patternCells } from "../utils/sudokuGrader";
 
 describe("Sudoku Engine Unit Tests - Sveobuhvatne Tehnike Rešavanja", () => {
   let engine: ReturnType<typeof useSudokuEngine>;
@@ -504,6 +504,29 @@ describe("peekMoves", () => {
     expect(engine.peekMoves()).not.toContainEqual(
       expect.objectContaining({ triggers: removal.triggers, technique: removal.technique }),
     );
+  });
+
+  it("still lists a technique whose first instance the notes have finished, when another is open", () => {
+    const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(3));
+    const all = allMoves(puzzle);
+    const first = all.find(
+      (m) =>
+        !m.placement &&
+        all.some(
+          (o) =>
+            o.technique === m.technique &&
+            o.eliminations.every(
+              (e) => !m.eliminations.some((x) => x.r === e.r && x.c === e.c && x.num === e.num),
+            ),
+        ),
+    )!;
+    const engine = useSudokuEngine();
+    engine.currentBoard.value = puzzle.map((row) => [...row]);
+    engine.initialBoard.value = puzzle.map((row) => [...row]);
+    engine.solvedBoard.value = solution;
+    engine.autoFillNotes();
+    for (const { r, c, num } of first.eliminations) engine.notesBoard.value[r]![c]![num] = false;
+    expect(engine.peekMoves().map((m) => m.technique)).toContain(first.technique);
   });
 
   it("always offers the next hint's move, however far the pencil marks are ahead", () => {

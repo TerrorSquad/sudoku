@@ -207,7 +207,7 @@ function eliminateBoxLine(s: SolveState): boolean {
       }
     }
   }
-  if (s.x && applyMove(s, findDiagonalBoxMove(s))) changed = true;
+  if (s.x && applyMove(s, first(findDiagonalBoxMove(s)))) changed = true;
   return changed;
 }
 
@@ -381,7 +381,8 @@ function eliminateXYZWing(s: SolveState): boolean {
 // engine needs the SAME logic but reported as a single structured move it can
 // explain and apply soundly — placements place a logically-forced digit;
 // eliminations remove specific candidates (never the answer key). These finders
-// are read-only (no mutation) and return the FIRST move of their kind.
+// are read-only (no mutation) and yield every move of their kind, lazily: a hint
+// or the grader takes the first and stops there.
 // ===========================================================================
 
 export type TechniqueId =
@@ -434,12 +435,12 @@ export interface SolveMove {
 const rc = (i: number): CellRC => ({ r: Math.floor(i / 9), c: i % 9 });
 const idx = (r: number, c: number) => r * 9 + c;
 
-function findNakedSingleMove(s: SolveState): SolveMove | null {
+function* findNakedSingleMove(s: SolveState): Generator<SolveMove> {
   for (let i = 0; i < 81; i++) {
     if (s.board[i] === 0 && popcount(s.cands[i]!) === 1) {
       const num = maskDigits(s.cands[i]!)[0]!;
       const triggers = s.peers[i]!.filter((p) => s.board[p] !== 0).map(rc);
-      return {
+      yield {
         technique: "naked-single",
         tier: 1,
         placement: { ...rc(i), num },
@@ -449,10 +450,9 @@ function findNakedSingleMove(s: SolveState): SolveMove | null {
       };
     }
   }
-  return null;
 }
 
-function findHiddenSingleMove(s: SolveState): SolveMove | null {
+function* findHiddenSingleMove(s: SolveState): Generator<SolveMove> {
   for (const [u, unit] of s.units.entries()) {
     for (let v = 1; v <= 9; v++) {
       const b = bit(v);
@@ -466,7 +466,7 @@ function findHiddenSingleMove(s: SolveState): SolveMove | null {
       }
       if (count === 1) {
         const triggers = unit.filter((i) => i !== only && s.board[i] !== 0).map(rc);
-        return {
+        yield {
           technique: "hidden-single",
           tier: 1,
           placement: { ...rc(only), num: v },
@@ -478,10 +478,9 @@ function findHiddenSingleMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
-function findBoxLineMove(s: SolveState): SolveMove | null {
+function* findBoxLineMove(s: SolveState): Generator<SolveMove> {
   // Pointing: digit confined to one row/col within a box → clear it from the line
   for (const box of BOXES) {
     for (let v = 1; v <= 9; v++) {
@@ -495,7 +494,7 @@ function findBoxLineMove(s: SolveState): SolveMove | null {
       if (!line) continue;
       const elims = line.filter((i) => !box.includes(i) && s.board[i] === 0 && s.cands[i]! & b);
       if (elims.length) {
-        return {
+        yield {
           technique: "pointing",
           tier: 2,
           eliminations: elims.map((i) => Object.assign(rc(i), { num: v })),
@@ -518,7 +517,7 @@ function findBoxLineMove(s: SolveState): SolveMove | null {
       const box = BOXES[[...boxes][0]!]!;
       const elims = box.filter((i) => !lineSet.includes(i) && s.board[i] === 0 && s.cands[i]! & b);
       if (elims.length) {
-        return {
+        yield {
           technique: "box-line",
           tier: 2,
           eliminations: elims.map((i) => Object.assign(rc(i), { num: v })),
@@ -528,12 +527,12 @@ function findBoxLineMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return s.x ? findDiagonalBoxMove(s) : null;
+  if (s.x) yield* findDiagonalBoxMove(s);
 }
 
 // X-Sudoku: a diagonal crosses three boxes in three cells each, and the same two moves work
 // there. A row or column meets a diagonal in one cell only, which is a hidden single's business.
-function findDiagonalBoxMove(s: SolveState): SolveMove | null {
+function* findDiagonalBoxMove(s: SolveState): Generator<SolveMove> {
   for (const diag of DIAGS) {
     for (const box of BOXES) {
       const shared = box.filter((i) => diag.includes(i));
@@ -548,7 +547,7 @@ function findDiagonalBoxMove(s: SolveState): SolveMove | null {
           if (cells.length < 2 || !cells.every((i) => shared.includes(i))) continue;
           const elims = to.filter((i) => !shared.includes(i) && has(i));
           if (elims.length) {
-            return {
+            yield {
               technique,
               tier: 2,
               eliminations: elims.map((i) => ({ ...rc(i), num: v })),
@@ -560,7 +559,6 @@ function findDiagonalBoxMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 const NAKED_SUBSET_TECH: Record<number, TechniqueId> = {
@@ -575,7 +573,7 @@ const HIDDEN_SUBSET_TECH: Record<number, TechniqueId> = {
 };
 const SUBSET_TIER: Record<number, Grade> = { 2: 2, 3: 3, 4: 4 };
 
-function findNakedSubsetMove(s: SolveState, k: number): SolveMove | null {
+function* findNakedSubsetMove(s: SolveState, k: number): Generator<SolveMove> {
   for (const unit of s.units) {
     const empty = unit.filter(
       (i) => s.board[i] === 0 && popcount(s.cands[i]!) <= k && popcount(s.cands[i]!) >= 2,
@@ -592,7 +590,7 @@ function findNakedSubsetMove(s: SolveState, k: number): SolveMove | null {
         }
       }
       if (elims.length) {
-        return {
+        yield {
           technique: NAKED_SUBSET_TECH[k]!,
           tier: SUBSET_TIER[k]!,
           eliminations: elims,
@@ -602,10 +600,9 @@ function findNakedSubsetMove(s: SolveState, k: number): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
-function findHiddenSubsetMove(s: SolveState, k: number): SolveMove | null {
+function* findHiddenSubsetMove(s: SolveState, k: number): Generator<SolveMove> {
   for (const unit of s.units) {
     const empty = unit.filter((i) => s.board[i] === 0);
     if (empty.length <= k) continue;
@@ -625,7 +622,7 @@ function findHiddenSubsetMove(s: SolveState, k: number): SolveMove | null {
         }
       }
       if (elims.length) {
-        return {
+        yield {
           technique: HIDDEN_SUBSET_TECH[k]!,
           tier: SUBSET_TIER[k]!,
           eliminations: elims,
@@ -635,13 +632,12 @@ function findHiddenSubsetMove(s: SolveState, k: number): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 const FISH_TECH: Record<number, TechniqueId> = { 2: "x-wing", 3: "swordfish", 4: "jellyfish" };
 const FISH_TIER: Record<number, Grade> = { 2: 3, 3: 4, 4: 5 };
 
-function findFishMove(s: SolveState, k: number): SolveMove | null {
+function* findFishMove(s: SolveState, k: number): Generator<SolveMove> {
   for (const [base] of [
     [ROWS, COLS],
     [COLS, ROWS],
@@ -681,7 +677,7 @@ function findFishMove(s: SolveState, k: number): SolveMove | null {
           }
         }
         if (elims.length) {
-          return {
+          yield {
             technique: FISH_TECH[k]!,
             tier: FISH_TIER[k]!,
             eliminations: elims,
@@ -692,10 +688,9 @@ function findFishMove(s: SolveState, k: number): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
-function findXYWingMove(s: SolveState): SolveMove | null {
+function* findXYWingMove(s: SolveState): Generator<SolveMove> {
   const bivalue: number[] = [];
   for (let i = 0; i < 81; i++) if (s.board[i] === 0 && popcount(s.cands[i]!) === 2) bivalue.push(i);
   for (const pivot of bivalue) {
@@ -719,7 +714,7 @@ function findXYWingMove(s: SolveState): SolveMove | null {
             elims.push({ ...rc(i), num: zNum });
         }
         if (elims.length) {
-          return {
+          yield {
             technique: "xy-wing",
             tier: 4,
             eliminations: elims,
@@ -730,10 +725,9 @@ function findXYWingMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
-function findXYZWingMove(s: SolveState): SolveMove | null {
+function* findXYZWingMove(s: SolveState): Generator<SolveMove> {
   for (let pivot = 0; pivot < 81; pivot++) {
     if (s.board[pivot] !== 0 || popcount(s.cands[pivot]!) !== 3) continue;
     const pm = s.cands[pivot]!;
@@ -761,7 +755,7 @@ function findXYZWingMove(s: SolveState): SolveMove | null {
           }
         }
         if (elims.length) {
-          return {
+          yield {
             technique: "xyz-wing",
             tier: 5,
             eliminations: elims,
@@ -772,7 +766,6 @@ function findXYZWingMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 const sees = (s: SolveState, a: number, b: number) => a !== b && s.peers[a]!.includes(b);
@@ -813,7 +806,7 @@ function seeingAll(s: SolveState, v: number, of: number[]): number[] {
 // so one of the far ends is. Any cell seeing both far ends loses v.
 //   Skyscraper: two row links (or two column links) whose near ends share a column (row).
 //   2-String Kite: a row link and a column link whose near ends share a box.
-function findTurbotMove(s: SolveState, kite: boolean): SolveMove | null {
+function* findTurbotMove(s: SolveState, kite: boolean): Generator<SolveMove> {
   for (let v = 1; v <= 9; v++) {
     const links = strongLinks(s, v).filter((l) => l.kind !== "box");
     for (let x = 0; x < links.length; x++) {
@@ -841,7 +834,7 @@ function findTurbotMove(s: SolveState, kite: boolean): SolveMove | null {
             }
             const elims = seeingAll(s, v, [f1, f2]).filter((i) => i !== n1 && i !== n2);
             if (elims.length) {
-              return {
+              yield {
                 technique: kite ? "two-string-kite" : "skyscraper",
                 tier: 4,
                 eliminations: elims.map((i) => ({ ...rc(i), num: v })),
@@ -854,7 +847,6 @@ function findTurbotMove(s: SolveState, kite: boolean): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- Empty Rectangle ---
@@ -863,7 +855,7 @@ function findTurbotMove(s: SolveState, kite: boolean): SolveMove | null {
 // where the link's other end's row meets column c were v, the link's row-r end would be v too, and
 // between them they'd leave the box no spot for v. So that cell loses v. Likewise with a row link
 // and one end on column c.
-function findEmptyRectangleMove(s: SolveState): SolveMove | null {
+function* findEmptyRectangleMove(s: SolveState): Generator<SolveMove> {
   const row = (i: number) => Math.floor(i / 9);
   const col = (i: number) => i % 9;
   const band = (n: number) => Math.floor(n / 3);
@@ -890,7 +882,7 @@ function findEmptyRectangleMove(s: SolveState): SolveMove | null {
             if (!fits || boxOf(near) === bx) continue;
             const target = byCol ? idx(row(far), c) : idx(r, col(far));
             if (s.board[target] !== 0 || !(s.cands[target]! & bit(v))) continue;
-            return {
+            yield {
               technique: "empty-rectangle",
               tier: 4,
               eliminations: [{ ...rc(target), num: v }],
@@ -903,15 +895,14 @@ function findEmptyRectangleMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- Unique Rectangle (type 1) ---
 // Four cells on two rows, two columns and two boxes. If three hold exactly {x, y}, the fourth
 // can't be x or y: that would leave a rectangle that swaps freely, i.e. two solutions.
-function findUniqueRectangleMove(s: SolveState): SolveMove | null {
+function* findUniqueRectangleMove(s: SolveState): Generator<SolveMove> {
   // X-Sudoku: a diagonal through a corner can forbid the swap, so the argument fails there.
-  if (s.x) return null;
+  if (s.x) return;
   for (let r1 = 0; r1 < 9; r1++) {
     for (let r2 = r1 + 1; r2 < 9; r2++) {
       for (let c1 = 0; c1 < 9; c1++) {
@@ -922,13 +913,16 @@ function findUniqueRectangleMove(s: SolveState): SolveMove | null {
           if (sameBand === sameStack) continue;
           const corners = [idx(r1, c1), idx(r1, c2), idx(r2, c1), idx(r2, c2)];
           if (corners.some((i) => s.board[i] !== 0)) continue;
-          const pairs = corners.filter((i) => popcount(s.cands[i]!) === 2);
-          if (pairs.length !== 3) continue;
-          const xy = s.cands[pairs[0]!]!;
-          if (pairs.some((i) => s.cands[i] !== xy)) continue;
+          // The pair sits in three corners, so in one of the first two. The fourth may hold two
+          // digits as well, one of them the pair's.
+          const xy = [0, 1]
+            .map((k) => s.cands[corners[k]!]!)
+            .find((m) => popcount(m) === 2 && corners.filter((i) => s.cands[i] === m).length === 3);
+          if (!xy) continue;
+          const pairs = corners.filter((i) => s.cands[i] === xy);
           const odd = corners.find((i) => !pairs.includes(i))!;
           if ((s.cands[odd]! & xy) === 0) continue;
-          return {
+          yield {
             technique: "unique-rectangle",
             tier: 4,
             eliminations: maskDigits(s.cands[odd]! & xy).map((num) => ({ ...rc(odd), num })),
@@ -939,14 +933,13 @@ function findUniqueRectangleMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- Simple Coloring ---
 // Follow one digit's strong links into a chain and colour it in two alternating colours: exactly
 // one colour is the true one. Two cells of one colour seeing each other make that colour false
 // (wrap); a cell outside the chain that sees both colours can't hold the digit (trap).
-function findSimpleColoringMove(s: SolveState): SolveMove | null {
+function* findSimpleColoringMove(s: SolveState): Generator<SolveMove> {
   for (let v = 1; v <= 9; v++) {
     const links = strongLinks(s, v);
     const adj = new Map<number, number[]>();
@@ -980,13 +973,13 @@ function findSimpleColoringMove(s: SolveState): SolveMove | null {
       }
       if (!elims.length) {
         for (let i = 0; i < 81; i++) {
-          if (s.board[i] !== 0 || !(s.cands[i]! & bit(v)) || color.has(i)) continue;
+          if (s.board[i] !== 0 || !(s.cands[i]! & bit(v)) || chain.includes(i)) continue;
           if (side[0]!.some((a) => sees(s, i, a)) && side[1]!.some((b) => sees(s, i, b)))
             elims.push(i);
         }
       }
       if (elims.length) {
-        return {
+        yield {
           technique: "simple-coloring",
           tier: 5,
           eliminations: elims.map((i) => ({ ...rc(i), num: v })),
@@ -996,7 +989,6 @@ function findSimpleColoringMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- Finned X-Wing / Finned Swordfish (and Sashimi) ---
@@ -1004,7 +996,7 @@ function findSimpleColoringMove(s: SolveState): SolveMove | null {
 // If no fin cell is v, the fish is real and clears v from its k cover columns; if one is, v is
 // gone from the rest of the fin's box. Cover-column cells inside that box, off the base rows, lose v
 // either way. Sashimi (a corner already missing) follows the same logic.
-function findFinnedFishMove(s: SolveState, k: 2 | 3): SolveMove | null {
+function* findFinnedFishMove(s: SolveState, k: 2 | 3): Generator<SolveMove> {
   for (const baseIsRow of [true, false]) {
     const cell = (u: number, p: number) => (baseIsRow ? idx(u, p) : idx(p, u));
     for (let v = 1; v <= 9; v++) {
@@ -1047,7 +1039,7 @@ function findFinnedFishMove(s: SolveState, k: 2 | 3): SolveMove | null {
             }
           }
           if (elims.length) {
-            return {
+            yield {
               technique: k === 2 ? "finned-x-wing" : "finned-swordfish",
               tier: k === 2 ? 4 : 5,
               eliminations: elims,
@@ -1059,14 +1051,13 @@ function findFinnedFishMove(s: SolveState, k: 2 | 3): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- W-Wing ---
 // Two cells holding only {x, y} that don't see each other, and a strong link on x (a unit where x
 // has two spots) with one end seen by each cell. If neither cell were y, both would be x and the
 // link would lose x at both ends, so one of them is y: any cell seeing both loses y.
-function findWWingMove(s: SolveState): SolveMove | null {
+function* findWWingMove(s: SolveState): Generator<SolveMove> {
   const bivalue: number[] = [];
   for (let i = 0; i < 81; i++) if (s.board[i] === 0 && popcount(s.cands[i]!) === 2) bivalue.push(i);
   const linksOf: ReturnType<typeof strongLinks>[] = [];
@@ -1085,7 +1076,7 @@ function findWWingMove(s: SolveState): SolveMove | null {
               ? [link.b, link.a]
               : null;
         if (!ends) continue;
-        return {
+        yield {
           technique: "w-wing",
           tier: 4,
           eliminations: elims.map((i) => ({ ...rc(i), num: y })),
@@ -1095,7 +1086,6 @@ function findWWingMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return null;
 }
 
 // --- BUG+1 (bivalue universal grave + 1) ---
@@ -1103,15 +1093,15 @@ function findWWingMove(s: SolveState): SolveMove | null {
 // its three and each digit would sit in exactly two cells of every unit that lacks it: a "grave"
 // where switching every cell to its other candidate is a second solution. The puzzle has one
 // solution, so the cell must be that digit (the one it adds a third copy of in its units).
-function findBugPlusOneMove(s: SolveState): SolveMove | null {
-  if (s.x) return null; // like the Unique Rectangle: the diagonals can forbid the switch
+function* findBugPlusOneMove(s: SolveState): Generator<SolveMove> {
+  if (s.x) return; // like the Unique Rectangle: the diagonals can forbid the switch
   let odd = -1;
   for (let i = 0; i < 81; i++) {
     if (s.board[i] !== 0 || popcount(s.cands[i]!) === 2) continue;
-    if (popcount(s.cands[i]!) !== 3 || odd !== -1) return null;
+    if (popcount(s.cands[i]!) !== 3 || odd !== -1) return;
     odd = i;
   }
-  if (odd === -1) return null;
+  if (odd === -1) return;
   for (const v of maskDigits(s.cands[odd]!)) {
     const mask = (i: number) => (i === odd ? s.cands[i]! & ~bit(v) : s.cands[i]!);
     const grave = ALL_UNITS.every((unit) =>
@@ -1123,7 +1113,7 @@ function findBugPlusOneMove(s: SolveState): SolveMove | null {
     if (grave) {
       const rest: number[] = [];
       for (let i = 0; i < 81; i++) if (s.board[i] === 0 && i !== odd) rest.push(i);
-      return {
+      yield {
         technique: "bug-plus-one",
         tier: 5,
         placement: { ...rc(odd), num: v },
@@ -1133,7 +1123,6 @@ function findBugPlusOneMove(s: SolveState): SolveMove | null {
       };
     }
   }
-  return null;
 }
 
 // --- XY-Chain ---
@@ -1143,7 +1132,10 @@ function findBugPlusOneMove(s: SolveState): SolveMove | null {
 // ends is z, and any cell seeing both loses it. Breadth-first from every start, so the shortest
 // chain wins; capped at 8 cells for speed. Three cells is an XY-Wing, which is tried first.
 const XY_CHAIN_MAX = 8;
-function findXYChainMove(s: SolveState): SolveMove | null {
+// Ways kept to reach a cell with the same digit left: with only the shortest, a longer chain that
+// needs a cell this one already used went missing. A second way found every chain the audit knows.
+const XY_CHAIN_ROUTES = 2;
+function* findXYChainMove(s: SolveState, all = false): Generator<SolveMove> {
   const bivalue: number[] = [];
   for (let i = 0; i < 81; i++) if (s.board[i] === 0 && popcount(s.cands[i]!) === 2) bivalue.push(i);
   const next = new Map(bivalue.map((i) => [i, bivalue.filter((j) => sees(s, i, j))]));
@@ -1153,23 +1145,24 @@ function findXYChainMove(s: SolveState): SolveMove | null {
     for (const z of maskDigits(s.cands[start]!)) {
       // Each path: its cells, and the digit its last cell must be when the first isn't z.
       let paths = [{ cells: [start], d: other(start, z) }];
-      const seen = new Set([`${start}-${paths[0]!.d}`]);
+      const seen = new Map<string, number>();
       for (let len = 2; len <= XY_CHAIN_MAX && paths.length; len++) {
-        if (best && len >= best.triggers.length) break;
+        if (!all && best && len >= best.triggers.length) break;
         const grown: typeof paths = [];
         for (const { cells, d } of paths) {
           for (const i of next.get(cells.at(-1)!)!) {
             if (!(s.cands[i]! & bit(d)) || cells.includes(i)) continue;
             const e = other(i, d);
-            if (seen.has(`${i}-${e}`)) continue;
-            seen.add(`${i}-${e}`);
+            const routes = seen.get(`${i}-${e}`) ?? 0;
+            if (routes >= XY_CHAIN_ROUTES) continue;
+            seen.set(`${i}-${e}`, routes + 1);
             const chain = [...cells, i];
             if (e === z && len >= 3) {
               const elims = s.peers[start]!.filter(
                 (p) => p !== i && s.board[p] === 0 && s.cands[p]! & bit(z) && sees(s, p, i),
               );
-              if (elims.length && (!best || len < best.triggers.length))
-                best = {
+              if (elims.length) {
+                const move: SolveMove = {
                   technique: "xy-chain",
                   tier: 5,
                   eliminations: elims.map((p) => ({ ...rc(p), num: z })),
@@ -1177,6 +1170,9 @@ function findXYChainMove(s: SolveState): SolveMove | null {
                   triggers: chain.map(rc),
                   digits: [z],
                 };
+                if (all) yield move;
+                else if (!best || len < best.triggers.length) best = move;
+              }
             }
             grown.push({ cells: chain, d: e });
           }
@@ -1185,11 +1181,11 @@ function findXYChainMove(s: SolveState): SolveMove | null {
       }
     }
   }
-  return best;
+  if (best) yield best;
 }
 
 // Easiest-first dispatch — mirrors the grading tier order.
-const FINDERS: ((s: SolveState) => SolveMove | null)[] = [
+const FINDERS: ((s: SolveState, all?: boolean) => Iterable<SolveMove>)[] = [
   findNakedSingleMove,
   findHiddenSingleMove,
   findBoxLineMove,
@@ -1215,9 +1211,16 @@ const FINDERS: ((s: SolveState) => SolveMove | null)[] = [
   findBugPlusOneMove,
   findXYChainMove,
 ];
+
+/** The first move a finder sees, the rest never worked out. */
+function first(moves: Iterable<SolveMove>): SolveMove | null {
+  for (const move of moves) return move;
+  return null;
+}
+
 function findNextMove(s: SolveState): SolveMove | null {
   for (const find of FINDERS) {
-    const move = find(s);
+    const move = first(find(s));
     if (move) return move;
   }
   return null;
@@ -1259,8 +1262,6 @@ export function nextHint(
  * Every technique that applies to the board right now, easiest first: what the game's side panel
  * lists, names only. Same candidates as `nextHint`.
  */
-// ponytail: one finder covers pointing and box-line and returns the first it meets, so a board
-// with both lists only pointing; split findBoxLineMove if that matters.
 export function availableTechniques(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
@@ -1269,55 +1270,114 @@ export function availableTechniques(
   return [...new Set(movesNow(board, appliedEliminations, variant).map((m) => m.technique))];
 }
 
-/** The first move of every kind the finders see on the board, easiest first. */
+/** The first move of every technique on the board that's `wanted` (any, by default), easiest first. */
 export function movesNow(
+  board: Grid,
+  appliedEliminations: DigitAt[] = [],
+  variant: Variant = "classic",
+  wanted: (move: SolveMove) => boolean = () => true,
+): SolveMove[] {
+  const s = stateWith(board, appliedEliminations, variant);
+  const out: SolveMove[] = [];
+  for (const find of FINDERS) {
+    let turnedDown = false;
+    const take = (moves: Iterable<SolveMove>) => {
+      for (const move of moves) {
+        if (out.some((m) => m.technique === move.technique)) continue;
+        if (!wanted(move)) {
+          turnedDown = true;
+          continue;
+        }
+        out.push(move);
+        if (find !== findBoxLineMove) return; // the one finder of two techniques
+      }
+    };
+    take(find(s));
+    // It gives its shortest chain only: that one turned down, any other will do.
+    if (find === findXYChainMove && turnedDown) take(find(s, true));
+  }
+  return out;
+}
+
+/** Every move of every kind on the board, easiest first. */
+export function allMoves(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
   variant: Variant = "classic",
 ): SolveMove[] {
   const s = stateWith(board, appliedEliminations, variant);
-  return FINDERS.map((find) => find(s)).filter((m) => m !== null);
+  return FINDERS.flatMap((find) => [...find(s, true)]);
 }
 
+const sameMark = (a: DigitAt, b: DigitAt) => a.r === b.r && a.c === b.c && a.num === b.num;
+
+/** The pencil mark that went between two sets of notes; "same" for no change, null for any other. */
+function markGone(before: boolean[][][], after: boolean[][][]): DigitAt | "same" | null {
+  let gone: DigitAt | null = null;
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < 9; c++)
+      for (let num = 1; num <= 9; num++) {
+        if (!!before[r]![c]![num] === !!after[r]![c]![num]) continue;
+        if (gone || !before[r]![c]![num]) return null;
+        gone = { r, c, num };
+      }
+  return gone ?? "same";
+}
+
+// A run is read again with each mark taken out of it: what a step's board held is kept by its
+// notes, a history snapshot nothing changes, so a removal works out only the newest step.
+const movesOf = new WeakMap<boolean[][][], SolveMove[]>();
+
 /**
- * The technique a player just finished by hand: taking pencil mark `removed` out of `notes` (the
- * notes before it goes) was the last removal of a move the finders see on the board those notes
- * show. Removal moves past the singles only: those are the ones worth naming.
+ * The technique a player just finished by hand by taking out pencil mark `removed`, or null. The
+ * last mark alone fits too many patterns (a hidden pair's often ends some naked triple as well), so
+ * it goes by the run of marks taken out one after another, back through `trail` (the notes before
+ * each, the latest last): the move that explains the longest end of that run, a tie to the easiest.
+ * When that one still has marks to take out, or is a single, nothing is named: better silent than
+ * crediting a pattern the player wasn't on. Other techniques that remove exactly the same marks
+ * come after it, as nothing can tell which one the player saw. Only removal moves past the singles.
  */
-// ponytail: each finder reports its first instance only, so a second X-Wing done by hand while
-// another stands untouched goes unnamed; collect every instance per finder if that matters.
-export function spottedMove(
+export function spottedMoves(
   board: Grid,
-  notes: boolean[][][],
+  trail: boolean[][][][],
   removed: DigitAt,
   variant: Variant = "classic",
-): SolveMove | null {
-  const moves = movesNow(board, notesEliminations(board, notes), variant);
-  return (
-    moves.find(
-      (m) =>
-        m.tier >= 2 &&
-        !m.placement &&
-        m.eliminations.length === 1 &&
-        m.eliminations[0]!.r === removed.r &&
-        m.eliminations[0]!.c === removed.c &&
-        m.eliminations[0]!.num === removed.num,
-    ) ?? null
-  );
+): SolveMove[] {
+  const run = [removed];
+  let spotted: SolveMove[] = [];
+  for (let i = trail.length - 1; i >= 0; i--) {
+    // A single takes every other mark out of its cell.
+    const notes = trail[i]!;
+    const moves = movesOf.get(notes) ?? allMoves(board, notesEliminations(board, notes), variant);
+    movesOf.set(notes, moves);
+    const explains = moves.filter((m) =>
+      run.every((g) =>
+        m.placement
+          ? m.placement.r === g.r && m.placement.c === g.c && m.placement.num !== g.num
+          : m.eliminations.some((e) => sameMark(e, g)),
+      ),
+    );
+    if (!explains.length) break;
+    const done = (m: SolveMove) => !m.placement && m.eliminations.length === run.length;
+    spotted = done(explains[0]!) ? explains.filter(done) : [];
+    // A step that changed nothing (an erase on an empty cell) doesn't end the run.
+    let gone: ReturnType<typeof markGone> = "same";
+    while (i && gone === "same") {
+      gone = markGone(trail[i - 1]!, trail[i]!);
+      if (gone === "same") i--;
+    }
+    if (!gone || gone === "same") break;
+    run.push(gone);
+  }
+  return spotted.filter((m, i) => spotted.findIndex((o) => o.technique === m.technique) === i);
 }
 
 /**
  * "Can this go?": the first of `moves` (a peek's, easiest first) that removes pencil mark `mark`,
  * or null. Only by what the finders see, never by the answer key.
  */
-// ponytail: each finder reports its first instance only, so a mark only a second X-Wing removes
-// reads as "nothing yet"; collect every instance per finder if that matters.
 export function removerOf(moves: SolveMove[], mark: DigitAt): SolveMove | null {
-  return (
-    moves.find((m) =>
-      m.eliminations.some((e) => e.r === mark.r && e.c === mark.c && e.num === mark.num),
-    ) ?? null
-  );
+  return moves.find((m) => m.eliminations.some((e) => sameMark(e, mark))) ?? null;
 }
 
 /**
@@ -1450,23 +1510,23 @@ export function solveLogically(puzzle: Grid, variant: Variant = "classic"): Logi
         eliminateNakedSubset(s, 4) ||
         eliminateHiddenSubset(s, 4) ||
         eliminateFish(s, 3) ||
-        applyMove(s, findTurbotMove(s, false)) ||
-        applyMove(s, findTurbotMove(s, true)) ||
-        applyMove(s, findFinnedFishMove(s, 2)) ||
-        applyMove(s, findUniqueRectangleMove(s)) ||
+        applyMove(s, first(findTurbotMove(s, false))) ||
+        applyMove(s, first(findTurbotMove(s, true))) ||
+        applyMove(s, first(findFinnedFishMove(s, 2))) ||
+        applyMove(s, first(findUniqueRectangleMove(s))) ||
         eliminateXYWing(s) ||
-        applyMove(s, findWWingMove(s)) ||
-        applyMove(s, findEmptyRectangleMove(s)),
+        applyMove(s, first(findWWingMove(s))) ||
+        applyMove(s, first(findEmptyRectangleMove(s))),
     },
     {
       tier: 5,
       run: () =>
         eliminateFish(s, 4) ||
-        applyMove(s, findFinnedFishMove(s, 3)) ||
+        applyMove(s, first(findFinnedFishMove(s, 3))) ||
         eliminateXYZWing(s) ||
-        applyMove(s, findSimpleColoringMove(s)) ||
-        applyMove(s, findBugPlusOneMove(s)) ||
-        applyMove(s, findXYChainMove(s)),
+        applyMove(s, first(findSimpleColoringMove(s))) ||
+        applyMove(s, first(findBugPlusOneMove(s))) ||
+        applyMove(s, first(findXYChainMove(s))),
     },
   ];
 

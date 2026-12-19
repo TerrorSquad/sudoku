@@ -13,6 +13,12 @@ defineProps<{
   /** `bestTime` is a friend's time from a challenge code, not the player's own best. */
   challenge?: boolean;
   showMistakes: boolean;
+  /** Hints used; 0 shows nothing. */
+  hints: number;
+  /** Cells filled in and to fill in all; null hides the progress line. */
+  progress: { done: number; total: number } | null;
+  /** Right digits in a quick row; 0 hides the badge. */
+  combo: number;
   difficulty: string;
 }>();
 
@@ -21,10 +27,17 @@ defineEmits<{
   (e: "exit-game"): void;
   (e: "turn"): void;
 }>();
+
+// The Hint button's bulb.
+const BULB =
+  "M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z";
 </script>
 
 <template>
-  <div data-tour="pause" class="panel flex items-center justify-between gap-3 px-3.5 py-2.5">
+  <div
+    data-tour="pause"
+    class="panel relative flex items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-3"
+  >
     <div class="flex items-center gap-3">
       <!-- Exit button-->
       <button
@@ -43,6 +56,14 @@ defineEmits<{
         class="rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-0.5 text-[0.6875rem] font-bold text-violet-700 dark:text-violet-300"
       >
         {{ difficulty }}
+      </span>
+      <!-- Phones have no room for the count: there the line along the bottom tells it. -->
+      <span
+        v-if="progress"
+        aria-hidden="true"
+        class="hidden text-xs whitespace-nowrap text-zinc-600 tabular-nums sm:inline dark:text-zinc-400"
+      >
+        {{ $t("game.left", { n: progress.total - progress.done }) }}
       </span>
     </div>
 
@@ -99,14 +120,55 @@ defineEmits<{
       </button>
     </div>
 
-    <!-- Mistakes -->
+    <!-- Mistakes, and the hints from the first one on (under them on phones, like the best time) -->
     <div
-      v-if="showMistakes"
-      class="flex shrink-0 items-center gap-1 text-xs text-zinc-600 3xl:text-sm dark:text-zinc-400"
+      v-if="showMistakes || hints"
+      class="flex shrink-0 flex-col items-end text-xs leading-tight text-zinc-600 3xl:text-sm sm:flex-row sm:items-center sm:gap-2 dark:text-zinc-400"
     >
-      <span>{{ $t("game.mistakes") }}:</span>
-      <span class="font-bold text-rose-600 dark:text-rose-400">{{ mistakes }}</span>
-      <span v-if="maxMistakes">/ {{ maxMistakes }}</span>
+      <div v-if="showMistakes" class="flex items-center gap-1">
+        <span>{{ $t("game.mistakes") }}:</span>
+        <span class="font-bold text-rose-600 dark:text-rose-400">{{ mistakes }}</span>
+        <span v-if="maxMistakes">/ {{ maxMistakes }}</span>
+      </div>
+      <div
+        v-if="hints"
+        data-testid="hints-used"
+        :title="$t('game.hintsUsed', { n: hints })"
+        class="flex items-center gap-0.5 font-bold text-amber-700 tabular-nums dark:text-amber-400"
+      >
+        <AppIcon class="h-3.5 w-3.5 sm:h-4 sm:w-4" :path="BULB" />
+        <span aria-hidden="true">{{ hints }}</span>
+        <span class="sr-only">{{ $t("game.hintsUsed", { n: hints }) }}</span>
+      </div>
     </div>
+
+    <!-- On the panel's bottom edge, so it takes no room. -->
+    <div
+      v-if="progress"
+      role="progressbar"
+      data-testid="progress"
+      :aria-label="$t('game.progress')"
+      :aria-valuenow="progress.done"
+      aria-valuemin="0"
+      :aria-valuemax="progress.total"
+      :aria-valuetext="$t('game.left', { n: progress.total - progress.done })"
+      class="pointer-events-none absolute inset-x-1.5 bottom-0.5 h-[3px] overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+    >
+      <div
+        class="h-full w-full origin-left rounded-full bg-violet-600 transition-transform duration-300 dark:bg-violet-400"
+        :style="{ transform: `scaleX(${progress.total ? progress.done / progress.total : 1})` }"
+      />
+    </div>
+    <!-- Only for show, so not read out; over the panel's edge, never over the board. -->
+    <Transition name="spot">
+      <span
+        v-if="combo"
+        aria-hidden="true"
+        data-testid="combo"
+        class="pointer-events-none absolute -top-2 left-1/2 z-30 -translate-x-1/2 rounded-full border border-amber-600/50 bg-amber-100 px-2 text-xs font-black text-amber-800 tabular-nums shadow-sm dark:border-amber-400/50 dark:bg-amber-950 dark:text-amber-200"
+      >
+        {{ $t("game.combo", { n: combo }) }}
+      </span>
+    </Transition>
   </div>
 </template>
