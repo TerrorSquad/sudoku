@@ -1270,31 +1270,20 @@ export function availableTechniques(
   return [...new Set(movesNow(board, appliedEliminations, variant).map((m) => m.technique))];
 }
 
-/** The first move of every technique on the board that's `wanted` (any, by default), easiest first. */
+/** The first move of every technique on the board, easiest first. */
 export function movesNow(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
   variant: Variant = "classic",
-  wanted: (move: SolveMove) => boolean = () => true,
 ): SolveMove[] {
   const s = stateWith(board, appliedEliminations, variant);
   const out: SolveMove[] = [];
   for (const find of FINDERS) {
-    let turnedDown = false;
-    const take = (moves: Iterable<SolveMove>) => {
-      for (const move of moves) {
-        if (out.some((m) => m.technique === move.technique)) continue;
-        if (!wanted(move)) {
-          turnedDown = true;
-          continue;
-        }
-        out.push(move);
-        if (find !== findBoxLineMove) return; // the one finder of two techniques
-      }
-    };
-    take(find(s));
-    // It gives its shortest chain only: that one turned down, any other will do.
-    if (find === findXYChainMove && turnedDown) take(find(s, true));
+    for (const move of find(s)) {
+      if (out.some((m) => m.technique === move.technique)) continue;
+      out.push(move);
+      if (find !== findBoxLineMove) break; // the one finder of two techniques
+    }
   }
   return out;
 }

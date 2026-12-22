@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Lesson } from "../utils/lesson";
 
 import en from "../../i18n/locales/en.json";
+import { turnHas, turnMove, unturnCell } from "../utils/boardTurn";
 import { lineKind, narrate, sees } from "../utils/explain";
 import {
   findPrompt,
@@ -15,7 +16,8 @@ import {
   turnFor,
 } from "../utils/lesson";
 import { ACADEMY_TECHNIQUES } from "../utils/progression";
-import { makeRng } from "../utils/sudokuCore";
+import { generatePuzzle, getGridCandidates, makeRng } from "../utils/sudokuCore";
+import { allMoves, nextHint, type DigitAt } from "../utils/sudokuGrader";
 
 const messages = en as Record<string, string>;
 const t = (key: string, params: Record<string, unknown> = {}) =>
@@ -235,16 +237,12 @@ function factCheck(L: Lesson, text: string, all: string[] = []): boolean {
   }
   if (
     (m =
-      /^The cell in row (\d), column (\d) sees every digit but (\d) in its row, column or box\.$/.exec(
+      /^The cell in row (\d), column (\d) has only (\d) left: its row, column and box, or an earlier step, rule out the rest\.$/.exec(
         text,
       ))
   ) {
     const p = { r: Number(m[1]) - 1, c: Number(m[2]) - 1 };
-    const seen = new Set<number>();
-    for (let r = 0; r < 9; r++)
-      for (let c = 0; c < 9; c++)
-        if (L.board[r]![c] && sees(p, { r, c })) seen.add(L.board[r]![c]!);
-    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => !seen.has(n))).toEqual([Number(m[3])]);
+    expect(marks(p)).toEqual([Number(m[3])]);
     return true;
   }
   if (
@@ -451,4 +449,62 @@ describe("narrate's facts on level 3's other instances", () => {
       }
     });
   }
+});
+
+// The examples are one position each: here every move on the boards of whole games, told as a hint
+// tells it, on the board turned each way. `EXPLAIN_GAMES=200 pnpm test explain` for a long run.
+describe("narrate's facts in real games", () => {
+  const LONG = Number(process.env.EXPLAIN_GAMES ?? 0);
+  const FROM = Number(process.env.EXPLAIN_FROM ?? 0);
+  const NINE = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  it(
+    "every checkable claim holds on the marks the hint stands on",
+    () => {
+      const wrong = new Map<string, string[]>();
+      for (let seed = FROM + 1; seed <= FROM + (LONG || 3); seed++) {
+        const { puzzle } = generatePuzzle(60, makeRng(seed));
+        const board = puzzle.map((row) => [...row]);
+        const gone: DigitAt[] = [];
+        for (let step = 0; step < 600; step++) {
+          const next = nextHint(board, gone);
+          if (!next) break;
+          const marks = getGridCandidates(board).map((row, r) =>
+            row.map((ds, c) =>
+              ds.filter((n) => !gone.some((e) => e.r === r && e.c === c && e.num === n)),
+            ),
+          );
+          const turn = step % 4;
+          const has = turnHas((r, c, n) => marks[r]![c]!.includes(n), turn);
+          const at = (r: number, c: number) => unturnCell({ r, c }, turn);
+          const grid = <T>(of: (r: number, c: number) => T) =>
+            NINE.map((r) => NINE.map((c) => of(at(r, c).r, at(r, c).c)));
+          const shown = {
+            board: grid((r, c) => board[r]![c]!),
+            notes: grid((r, c) => marks[r]![c]!),
+          } as Lesson;
+          for (const move of allMoves(board, gone)) {
+            const lines = narrate(turnMove(move, turn), has, t, String);
+            const texts = lines.map((l) => l.text);
+            for (const { text } of lines) {
+              try {
+                expect(text).not.toMatch(/[{}]|explain\.|undefined|NaN/);
+                factCheck(shown, text, texts);
+              } catch (e) {
+                const seen = wrong.get(move.technique) ?? [];
+                seen.push(
+                  `seed ${seed} step ${step}: ${text} ${(e as Error).message.split("\n")[0]}`,
+                );
+                wrong.set(move.technique, seen);
+              }
+            }
+          }
+          const p = next.placement;
+          if (p) board[p.r]![p.c] = p.num;
+          else gone.push(...next.eliminations);
+        }
+      }
+      expect([...wrong].map(([id, all]) => [id, all.length, ...all.slice(0, 3)])).toEqual([]);
+    },
+    Math.max(60_000, LONG * 10_000),
+  );
 });

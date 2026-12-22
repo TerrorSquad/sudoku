@@ -817,8 +817,10 @@ function handleInputNumber(num: number) {
     } else {
       currentBoard.value[r]![c] = num;
 
-      const conflicts = engine.getConflictCells(r, c, num);
-      if (num !== solvedBoard.value[r]![c] || conflicts.length > 0) {
+      // Only by the solution: a right digit can clash with a wrong one still on the board, and
+      // that one was the mistake.
+      if (num !== solvedBoard.value[r]![c]) {
+        const conflicts = engine.getConflictCells(r, c, num);
         mistakes.value++;
         endCombo();
         // The first mistake ends the clean run now: abandoning the game mustn't save it.
@@ -826,7 +828,9 @@ function handleInputNumber(num: number) {
         // With "Highlight mistakes" off the entry stays unmarked and can't end the game;
         // it still counts toward the score.
         if (!highlightErrors.value) {
-          cue("place", num); // sounds identical to a correct entry
+          // Sounds and clears the marks around it like a right one, or it would tell.
+          cue("place", num);
+          clearRelationalNotes(r, c, num);
         } else {
           cue("mistake");
           if (conflicts.length > 0) {
