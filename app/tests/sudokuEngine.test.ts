@@ -570,6 +570,55 @@ describe("peekMoves", () => {
     expect(engine.peekHint()?.move).toMatchObject(single);
   });
 
+  it("credits nothing that followed from a guess once the guess is erased", () => {
+    // Else the next hint would tell that the guess was right: a wrong one proves nothing.
+    let tried = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(seed));
+      const engine = useSudokuEngine();
+      engine.startNewGame("expert", { puzzle, solution });
+      engine.autoFillNotes();
+      engine.peekMoves();
+      const r = puzzle.findIndex((row) => row.filter((v) => !v).length > 5);
+      const c = puzzle[r]!.indexOf(0);
+      engine.currentBoard.value[r]![c] = solution[r]![c]!;
+      engine.clearRelationalNotes(r, c, solution[r]![c]!);
+      for (let i = 0; i < 3; i++)
+        for (const m of engine.peekMoves())
+          for (const e of m.eliminations) {
+            engine.notesBoard.value[e.r]![e.c]![e.num] = false;
+            tried++;
+          }
+      engine.peekMoves();
+      engine.eraseCell({ r, c });
+      const fresh = useSudokuEngine();
+      fresh.restoreGame({
+        currentBoard: engine.currentBoard.value,
+        initialBoard: puzzle,
+        solvedBoard: solution,
+        notesBoard: engine.notesBoard.value,
+      });
+      expect(engine.peekMoves()).toEqual(fresh.peekMoves());
+    }
+    expect(tried).toBeGreaterThan(10);
+  });
+
+  it("a hint that takes a cell's only mark leaves its candidates, and isn't given again", () => {
+    const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(3));
+    const engine = useSudokuEngine();
+    engine.startNewGame("expert", { puzzle, solution });
+    const move = engine.peekMoves().find((m) => m.eliminations.length)!;
+    const { r, c, num } = move.eliminations[0]!;
+    engine.notesBoard.value[r]![c]![num] = true;
+    engine.peekMove(engine.peekMoves().find((m) => m.technique === move.technique)!);
+    engine.applyComplexHint();
+    expect(engine.notesBoard.value[r]![c]![num]).toBe(false);
+    expect(engine.notesBoard.value[r]![c]![solution[r]![c]!]).toBe(true);
+    expect(engine.peekMoves()).not.toContainEqual(
+      expect.objectContaining({ triggers: move.triggers, technique: move.technique }),
+    );
+  });
+
   it("always offers the next hint's move, however far the pencil marks are ahead", () => {
     let removals = 0;
     for (const seed of [3, 7, 12]) {

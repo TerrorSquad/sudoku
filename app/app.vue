@@ -339,7 +339,7 @@ const boardTechniques = computed<TechniqueId[]>(() => {
 // answer would tell which guesses are right). A wrong entry is left out here too, else it could
 // turn every name to text; a pick then points at it first, as Hint does.
 // ponytail: runs the finders a second time per move. Measured in Node: one pass is 0.5 ms (Easy)
-// to 1.4 ms (Expert), so both are about 3 ms a move, 11 ms at 4x CPU throttle, on phones too now
+// to 2 ms (Expert), so both are about 3 ms a move, 12 ms at 4x CPU throttle, on phones too now
 // that the list shows there. Share one pass, or move it off the move's frame, if that grows.
 const peekMoves = computed<SolveMove[]>(() => (panelIdle() ? engine.peekMoves(rightDigits()) : []));
 const peekable = computed(() => [...new Set(peekMoves.value.map((m) => m.technique))]);
@@ -805,6 +805,9 @@ function handleInputNumber(num: number) {
   if (activeComplexHint.value) cancelComplexHint();
   engine.resetHintChain();
 
+  // With no panel listing the board's techniques, look before it changes: a pattern this entry
+  // breaks may be why a mark is gone (engine's `proven`).
+  if (!showHintPanel.value) engine.peekMoves(rightDigits());
   saveHistory();
 
   if (notesMode.value) {

@@ -146,15 +146,24 @@ export function useSudokuEngine(
     return !notes.some(Boolean) || !!notes[num];
   };
 
-  // Removals a technique has justified in this game. True whatever is played later, though the
-  // pattern may be gone by then (a cell of it filled in), so they're kept; each counts only while
-  // the notes don't show its mark.
-  const proven = new Map<string, DigitAt>();
-  const prove = (removals: DigitAt[]) => {
-    for (const e of removals) proven.set(`${e.r}${e.c}${e.num}`, e);
-  };
-  // The chain the last look ended on: the next one goes on from there.
-  let lastChain: DigitAt[] = [];
+  // Removals a technique has justified in this game, each with the board it was seen on. The
+  // pattern may be gone later (a cell of it filled in), so they're kept; each counts only while the
+  // notes don't show its mark and every digit it was seen with is still there. An erased guess
+  // takes what followed from it along, or the next hint would tell that it was right.
+  const proven = new Map<string, DigitAt & { on: Grid }>();
+  const still = (on: Grid, board: Grid) =>
+    on.every((row, r) => row.every((v, c) => !v || v === board[r]![c]));
+  function prove(removals: DigitAt[], board: Grid) {
+    if (!removals.length) return;
+    const on = cloneGrid(board);
+    for (const e of removals) {
+      const key = `${e.r}${e.c}${e.num}`;
+      const had = proven.get(key);
+      if (!had || !still(had.on, board)) proven.set(key, { ...e, on });
+    }
+  }
+  // The chain the last look ended on, and its board: the next one goes on from there.
+  let lastLook: { chain: DigitAt[]; on: Grid } = { chain: [], on: emptyGrid() };
 
   // The moves left to show, easiest first, and the chain of removals they stand on. A gap in the
   // player's notes is never fed to the solver as a deduction (it may be a guess, or just unfinished
@@ -163,26 +172,30 @@ export function useSudokuEngine(
   // has to take out: it joins the chain silently and the solver looks again, so a hint never asks
   // to remove what's gone. Changes nothing the player sees: `peekMoves` reads it on every move.
   function findUsefulMoves(board: Grid): { moves: SolveMove[]; chain: DigitAt[] } {
-    const chain = lastChain.filter((e) => !shows(e));
+    const gone = (e: DigitAt) => !board[e.r]![e.c] && !shows(e);
+    const chain = still(lastLook.on, board) ? lastLook.chain.filter(gone) : [];
     // What follows from a wrong digit isn't proven.
     const sound = board.every((row, r) =>
       row.every((v, c) => !v || v === solvedBoard.value[r]![c]),
     );
     for (;;) {
       const moves = allMoves(board, chain, variant.value);
-      let gone = moves.flatMap((m) => m.eliminations).filter((e) => !shows(e));
-      if (sound) prove(gone);
+      let more = moves.flatMap((m) => m.eliminations).filter(gone);
+      if (sound) prove(more, board);
       // What was proven before comes last: taking it in first could break the very pattern that
       // justifies a mark taken out since.
-      if (!gone.length)
-        gone = [...proven.values()].filter(
-          (e) => !shows(e) && !chain.some((x) => x.r === e.r && x.c === e.c && x.num === e.num),
+      if (!more.length)
+        more = [...proven.values()].filter(
+          (e) =>
+            gone(e) &&
+            !chain.some((x) => x.r === e.r && x.c === e.c && x.num === e.num) &&
+            still(e.on, board),
         );
-      if (!gone.length) {
-        if (sound) lastChain = chain;
+      if (!more.length) {
+        if (sound) lastLook = { chain: [...chain], on: cloneGrid(board) };
         return { moves, chain };
       }
-      chain.push(...gone); // each round takes candidates out, so it ends
+      chain.push(...more); // each round takes candidates out, so it ends
     }
   }
 
@@ -286,7 +299,7 @@ export function useSudokuEngine(
     turn.value = 0;
     burnt.clear();
     proven.clear();
-    lastChain = [];
+    lastLook = { chain: [], on: emptyGrid() };
     cancelComplexHint();
     resetHintChain();
     clearApplied();
@@ -732,7 +745,11 @@ export function useSudokuEngine(
       const baseCands = getGridCandidates(currentBoard.value, variant.value);
       for (const { r, c, num } of move.eliminations) {
         const notes = notesBoard.value[r]![c]!;
-        if (!notes.some(Boolean)) {
+        // Nor may the removal leave a cell blank, which would show every candidate again.
+        const left = notes.some(
+          (on, n) => on && !move.eliminations.some((e) => e.r === r && e.c === c && e.num === n),
+        );
+        if (!left) {
           for (const n of baseCands[r]![c]!) {
             notes[n] = !appliedEliminations.value.some(
               (p) => p.r === r && p.c === c && p.num === n,
@@ -742,7 +759,7 @@ export function useSudokuEngine(
         notes[num] = false;
       }
       appliedEliminations.value.push(...move.eliminations);
-      prove(move.eliminations);
+      prove(move.eliminations, currentBoard.value);
     }
     cancelComplexHint();
   }

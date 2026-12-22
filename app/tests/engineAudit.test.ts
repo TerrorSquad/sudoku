@@ -84,6 +84,9 @@ function play(seed: number, variant: Variant, honest: boolean) {
         say(`the hint stands on r${x.r + 1}c${x.c + 1}-${x.num}, still pencilled in`);
         break;
       }
+    // The Daily review turns down a stored position with a removal from a filled cell.
+    if (e.appliedEliminations.value.some((x) => e.currentBoard.value[x.r]![x.c]))
+      say("the hint stands on a removal from a filled cell");
     if (JSON.stringify([e.currentBoard.value, e.notesBoard.value]) !== before)
       say("looking changed the board");
     // Every mark gone for a reason: all the notes show is there to open.
