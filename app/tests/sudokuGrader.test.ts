@@ -107,7 +107,7 @@ describe("sudokuGrader — graded generation", () => {
   it.each(["classic", "x"] as const)(
     "%s: Beginner and Easy are both singles only, and Easy leaves far fewer to choose from",
     (variant) => {
-      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      for (let seed = 1; seed <= 60; seed++) {
         const open = (level: string) => {
           const made = generateGradedPuzzle(level, makeRng(seed), undefined, variant);
           expect(made.grade).toBe(1);
@@ -116,7 +116,7 @@ describe("sudokuGrader — graded generation", () => {
         const easy = open("easy");
         expect(easy).toBeGreaterThanOrEqual(2);
         expect(easy).toBeLessThanOrEqual(5);
-        expect(open("beginner")).toBeGreaterThan(5);
+        expect(open("beginner")).toBeGreaterThanOrEqual(7);
       }
     },
   );

@@ -1567,8 +1567,8 @@ interface DifficultyTarget {
 // Share of digs that fit, from 3000 per depth (attempts keep a miss under 0.5%):
 // Medium 2.9%, Hard 11%, Expert 5.1%, Master 3.3%. A dig costs 0.2 ms (50 cells) to 1.3 ms (60).
 const DIFFICULTY_TARGETS: Record<string, DifficultyTarget> = {
-  beginner: { removeTarget: 38, min: 1, max: 1, ideal: 1 },
-  // Half the digs fit; Beginner's have about 14 cells open.
+  beginner: { removeTarget: 38, min: 1, max: 1, ideal: 1, open: [7, 81] },
+  // Half the digs fit; Beginner's have about 14 cells open, never as few as an Easy's.
   easy: { removeTarget: 50, min: 1, max: 1, ideal: 1, open: [2, 5] },
   // 60 attempts left 1 Medium in 5 singles-only.
   medium: { removeTarget: 50, min: 2, max: 3, ideal: 2, hard: [0, 1], attempts: 250 },
@@ -1581,7 +1581,7 @@ const DIFFICULTY_TARGETS: Record<string, DifficultyTarget> = {
 // common. 3000 X digs of 58 cells graded 1/2/3/4/5/STUCK 24/12/0/14/5/44%; Hard fits 9.5% of its
 // digs, Expert 4.3%, Master 3.2% (1.7 ms a dig).
 const X_TARGETS: Record<string, DifficultyTarget> = {
-  beginner: { removeTarget: 46, min: 1, max: 1, ideal: 1 },
+  beginner: { removeTarget: 46, min: 1, max: 1, ideal: 1, open: [7, 81] },
   easy: { removeTarget: 54, min: 1, max: 1, ideal: 1, open: [2, 5] },
   medium: { removeTarget: 56, min: 2, max: 3, ideal: 2, hard: [0, 1] },
   hard: { removeTarget: 56, min: 3, max: 4, ideal: 4, hard: [1, 2], attempts: 120 },
