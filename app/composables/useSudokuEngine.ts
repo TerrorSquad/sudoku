@@ -16,9 +16,7 @@ import {
 } from "../utils/sudokuCore";
 import {
   generateGradedPuzzle,
-  nextHint,
   allMoves,
-  movesNow,
   patternCells,
   patternUnit,
   unitNumber,
@@ -142,34 +140,80 @@ export function useSudokuEngine(
   // Silently: unit tests run the engine outside any component.
   onScopeDispose(() => clearTimeout(appliedTimer), true);
 
-  // What the player's notes still leave of a move's removals. A cell without notes shows them all.
-  const todoOf = (move: SolveMove) =>
-    move.eliminations.filter(({ r, c, num }) => {
-      const notes = notesBoard.value[r]![c]!;
-      return !notes.some(Boolean) || notes[num];
-    });
+  // Whether the player still sees (r, c) as able to hold num. A cell without notes shows them all.
+  const shows = ({ r, c, num }: DigitAt) => {
+    const notes = notesBoard.value[r]![c]!;
+    return !notes.some(Boolean) || !!notes[num];
+  };
 
-  // The next hint worth showing, and the chain of removals it stands on. A gap in the player's
-  // notes is never fed to the solver as a deduction (it may be a guess, or just unfinished notes,
-  // and reading it could smuggle in the answer). Instead, a removal the notes already show counts
-  // as done: such a move joins the chain silently and the solver looks again, so a hint never asks
-  // to remove what's gone. Changes nothing itself: `peekMoves` reads it on every move.
-  function findUsefulHint(board: Grid): { move: SolveMove | null; chain: DigitAt[] } {
-    const chain = [...appliedEliminations.value];
-    for (let i = 0; i < 300; i++) {
-      const move = nextHint(board, chain, variant.value);
-      if (!move || move.placement) return { move, chain };
-      const todo = todoOf(move);
-      if (todo.length) return { move: { ...move, eliminations: todo }, chain };
-      chain.push(...move.eliminations);
+  // Removals a technique has justified in this game, each with the board it was seen on. The
+  // pattern may be gone later (a cell of it filled in), so they're kept; each counts only while the
+  // notes don't show its mark and every digit it was seen with is still there. An erased guess
+  // takes what followed from it along, or the next hint would tell that it was right.
+  const proven = new Map<string, DigitAt & { on: Grid }>();
+  const still = (on: Grid, board: Grid) =>
+    on.every((row, r) => row.every((v, c) => !v || v === board[r]![c]));
+  function prove(removals: DigitAt[], board: Grid) {
+    if (!removals.length) return;
+    const on = cloneGrid(board);
+    for (const e of removals) {
+      const key = `${e.r}${e.c}${e.num}`;
+      const had = proven.get(key);
+      if (!had || !still(had.on, board)) proven.set(key, { ...e, on });
     }
-    return { move: null, chain };
+  }
+  // The chain the last look ended on, and its board: the next one goes on from there.
+  let lastLook: { chain: DigitAt[]; on: Grid } = { chain: [], on: emptyGrid() };
+
+  // The moves left to show, easiest first, and the chain of removals they stand on. A gap in the
+  // player's notes is never fed to the solver as a deduction (it may be a guess, or just unfinished
+  // notes, and reading it could smuggle in the answer). Instead, a mark that's gone counts as
+  // removed once some move on the board removes it, whichever move and whatever else that one still
+  // has to take out: it joins the chain silently and the solver looks again, so a hint never asks
+  // to remove what's gone. Changes nothing the player sees: `peekMoves` reads it on every move.
+  function findUsefulMoves(board: Grid): { moves: SolveMove[]; chain: DigitAt[] } {
+    const gone = (e: DigitAt) => !board[e.r]![e.c] && !shows(e);
+    const chain = still(lastLook.on, board) ? lastLook.chain.filter(gone) : [];
+    // What follows from a wrong digit isn't proven.
+    const sound = board.every((row, r) =>
+      row.every((v, c) => !v || v === solvedBoard.value[r]![c]),
+    );
+    for (;;) {
+      const moves = allMoves(board, chain, variant.value);
+      let more = moves.flatMap((m) => m.eliminations).filter(gone);
+      if (sound) prove(more, board);
+      // What was proven before comes last: taking it in first could break the very pattern that
+      // justifies a mark taken out since.
+      if (!more.length)
+        more = [...proven.values()].filter(
+          (e) =>
+            gone(e) &&
+            !chain.some((x) => x.r === e.r && x.c === e.c && x.num === e.num) &&
+            still(e.on, board),
+        );
+      if (!more.length) {
+        if (sound) lastLook = { chain: [...chain], on: cloneGrid(board) };
+        return { moves, chain };
+      }
+      chain.push(...more); // each round takes candidates out, so it ends
+    }
+  }
+
+  /** The first move of each technique; of XY-Chains the shortest, as `nextHint` picks. */
+  function firstOfEach(moves: SolveMove[]): SolveMove[] {
+    const firsts = new Map<string, SolveMove>();
+    for (const m of moves) {
+      const had = firsts.get(m.technique);
+      if (!had || (m.technique === "xy-chain" && m.triggers.length < had.triggers.length))
+        firsts.set(m.technique, m);
+    }
+    return [...firsts.values()];
   }
 
   function nextUsefulHint(): SolveMove | null {
-    const { move, chain } = findUsefulHint(currentBoard.value);
+    const { moves, chain } = findUsefulMoves(currentBoard.value);
     appliedEliminations.value = chain;
-    return move;
+    return firstOfEach(moves)[0] ?? null;
   }
 
   // A wrong entry the player made (kept on the board when "Highlight mistakes" is off). The
@@ -254,6 +298,8 @@ export function useSudokuEngine(
     selectedCell.value = null;
     turn.value = 0;
     burnt.clear();
+    proven.clear();
+    lastLook = { chain: [], on: emptyGrid() };
     cancelComplexHint();
     resetHintChain();
     clearApplied();
@@ -294,6 +340,8 @@ export function useSudokuEngine(
     if (!coord) return;
     const { r, c } = coord;
     if (initialBoard.value[r]![c] !== 0) return;
+    // Nothing there: no undo step, and what could be redone stays.
+    if (!currentBoard.value[r]![c] && !notesBoard.value[r]![c]!.some(Boolean)) return;
 
     saveHistory();
     currentBoard.value[r]![c] = 0;
@@ -369,7 +417,10 @@ export function useSudokuEngine(
   }
 
   // Every empty cell's notes become exactly its candidates; filled cells keep theirs.
+  // An open hint goes: marks it stands on may be back.
   function autoFillNotes() {
+    cancelComplexHint();
+    resetHintChain();
     saveHistory();
     const cands = getGridCandidates(currentBoard.value, variant.value);
     for (let r = 0; r < 9; r++) {
@@ -571,12 +622,8 @@ export function useSudokuEngine(
    * each kind, for "Can this go?", whose mark may be only a second X-Wing's to remove.
    */
   function peekMoves(board: Grid = currentBoard.value, all = false): SolveMove[] {
-    const { chain } = findUsefulHint(board);
-    const useful = (m: SolveMove) => !!m.placement || todoOf(m).length > 0;
-    const moves = all
-      ? allMoves(board, chain, variant.value).filter(useful)
-      : movesNow(board, chain, variant.value, useful);
-    return moves.map((move) => ({ ...move, eliminations: todoOf(move) }));
+    const { moves } = findUsefulMoves(board);
+    return all ? moves : firstOfEach(moves);
   }
 
   /**
@@ -698,7 +745,11 @@ export function useSudokuEngine(
       const baseCands = getGridCandidates(currentBoard.value, variant.value);
       for (const { r, c, num } of move.eliminations) {
         const notes = notesBoard.value[r]![c]!;
-        if (!notes.some(Boolean)) {
+        // Nor may the removal leave a cell blank, which would show every candidate again.
+        const left = notes.some(
+          (on, n) => on && !move.eliminations.some((e) => e.r === r && e.c === c && e.num === n),
+        );
+        if (!left) {
           for (const n of baseCands[r]![c]!) {
             notes[n] = !appliedEliminations.value.some(
               (p) => p.r === r && p.c === c && p.num === n,
@@ -708,6 +759,7 @@ export function useSudokuEngine(
         notes[num] = false;
       }
       appliedEliminations.value.push(...move.eliminations);
+      prove(move.eliminations, currentBoard.value);
     }
     cancelComplexHint();
   }

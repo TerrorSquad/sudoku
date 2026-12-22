@@ -225,11 +225,12 @@ describe("Sudoku Engine Unit Tests - Sveobuhvatne Tehnike Rešavanja", () => {
           if (board[r]![c] === 0) note(r, c, [engine.solvedBoard.value[r]![c]!]);
       // What logic alone reaches: every removal it finds is already in the notes, so it's skipped.
       const elims: { r: number; c: number; num: number }[] = [];
-      let expected = nextHint(board, elims);
-      while (expected && !expected.placement) {
-        elims.push(...expected.eliminations);
-        expected = nextHint(board, elims);
+      for (;;) {
+        const removals = allMoves(board, elims).flatMap((m) => m.eliminations);
+        if (!removals.length) break;
+        elims.push(...removals);
       }
+      const expected = nextHint(board, elims);
       engine.triggerComplexHint();
       expect(engine.activeMove.value?.technique).toBe(expected?.technique);
       expect(engine.activeMove.value?.placement).toEqual(expected?.placement);
@@ -527,6 +528,95 @@ describe("peekMoves", () => {
     engine.autoFillNotes();
     for (const { r, c, num } of first.eliminations) engine.notesBoard.value[r]![c]![num] = false;
     expect(engine.peekMoves().map((m) => m.technique)).toContain(first.technique);
+  });
+
+  it("credits a finished harder move past an easier unfinished one (a reported board)", () => {
+    // 8 is left once in box 7: a Unique Rectangle took 2 and 8 out of r9c3, while a Finned X-Wing,
+    // easier, still has a mark to take out.
+    const board = [
+      "000267400",
+      "007000900",
+      "000008000",
+      "000702840",
+      "700400003",
+      "050800702",
+      "390080000",
+      "070120008",
+      "100073050",
+    ].map((row) => [...row].map(Number));
+    const notes = [
+      "589 13 1359 - - - - 138 15",
+      "28 1346 - 35 145 15 - 28 156",
+      "256 1346 1356 359 149 - 12356 12367 1567",
+      "69 136 1369 - 1359 - - - 1569",
+      "- 28 28 - 159 1569 156 169 -",
+      "469 - 13469 - 139 169 - 169 -",
+      "- - 2456 56 - 45 126 1267 1467",
+      "456 - 456 - - 459 36 369 -",
+      "- 28 46 69 - - 26 - 469",
+    ].map((row) => row.split(" "));
+    const engine = useSudokuEngine();
+    engine.currentBoard.value = board.map((row) => [...row]);
+    engine.initialBoard.value = board.map((row) => [...row]);
+    engine.solvedBoard.value = board.map((row) => [...row]);
+    solveBoard(engine.solvedBoard.value);
+    notes.forEach((row, r) =>
+      row.forEach((marks, c) => {
+        for (let n = 1; n <= 9; n++) engine.notesBoard.value[r]![c]![n] = marks.includes(String(n));
+      }),
+    );
+    const single = { technique: "hidden-single", placement: { r: 8, c: 1, num: 8 } };
+    expect(engine.peekMoves()).toContainEqual(expect.objectContaining(single));
+    expect(engine.peekHint()?.move).toMatchObject(single);
+  });
+
+  it("credits nothing that followed from a guess once the guess is erased", () => {
+    // Else the next hint would tell that the guess was right: a wrong one proves nothing.
+    let tried = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(seed));
+      const engine = useSudokuEngine();
+      engine.startNewGame("expert", { puzzle, solution });
+      engine.autoFillNotes();
+      engine.peekMoves();
+      const r = puzzle.findIndex((row) => row.filter((v) => !v).length > 5);
+      const c = puzzle[r]!.indexOf(0);
+      engine.currentBoard.value[r]![c] = solution[r]![c]!;
+      engine.clearRelationalNotes(r, c, solution[r]![c]!);
+      for (let i = 0; i < 3; i++)
+        for (const m of engine.peekMoves())
+          for (const e of m.eliminations) {
+            engine.notesBoard.value[e.r]![e.c]![e.num] = false;
+            tried++;
+          }
+      engine.peekMoves();
+      engine.eraseCell({ r, c });
+      const fresh = useSudokuEngine();
+      fresh.restoreGame({
+        currentBoard: engine.currentBoard.value,
+        initialBoard: puzzle,
+        solvedBoard: solution,
+        notesBoard: engine.notesBoard.value,
+      });
+      expect(engine.peekMoves()).toEqual(fresh.peekMoves());
+    }
+    expect(tried).toBeGreaterThan(10);
+  });
+
+  it("a hint that takes a cell's only mark leaves its candidates, and isn't given again", () => {
+    const { puzzle, solution } = generateGradedPuzzle("expert", makeRng(3));
+    const engine = useSudokuEngine();
+    engine.startNewGame("expert", { puzzle, solution });
+    const move = engine.peekMoves().find((m) => m.eliminations.length)!;
+    const { r, c, num } = move.eliminations[0]!;
+    engine.notesBoard.value[r]![c]![num] = true;
+    engine.peekMove(engine.peekMoves().find((m) => m.technique === move.technique)!);
+    engine.applyComplexHint();
+    expect(engine.notesBoard.value[r]![c]![num]).toBe(false);
+    expect(engine.notesBoard.value[r]![c]![solution[r]![c]!]).toBe(true);
+    expect(engine.peekMoves()).not.toContainEqual(
+      expect.objectContaining({ triggers: move.triggers, technique: move.technique }),
+    );
   });
 
   it("always offers the next hint's move, however far the pencil marks are ahead", () => {

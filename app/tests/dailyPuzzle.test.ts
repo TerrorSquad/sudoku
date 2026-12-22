@@ -11,6 +11,7 @@ import {
 } from "../composables/useDailyPuzzle";
 import { localDateKey, streakState } from "../utils/streak";
 import { hasUniqueSolution } from "../utils/sudokuCore";
+import { gradePuzzle } from "../utils/sudokuGrader";
 
 describe("daily puzzle", () => {
   it("localDateKey uses the local calendar date", () => {
@@ -31,7 +32,7 @@ describe("daily puzzle", () => {
   it("a day's board never changes, so everyone keeps the same daily across releases", () => {
     // A generator change that alters the board reshuffles today's daily for players mid-day.
     expect(generateDailyBoard("2026-06-11").flat().join("")).toMatchInlineSnapshot(
-      `"109500000260310974080026053076002000851073269023000500090001000300200690000000030"`,
+      `"000618500000059048805427000009501487700000001000000002452000000107802030030000000"`,
     );
   });
 
@@ -39,7 +40,7 @@ describe("daily puzzle", () => {
     expect(hasUniqueSolution(generateDailyBoard("2026-06-11"))).toBe(true);
   });
 
-  it("every level has its own Daily, stable per date; Medium's is the original", () => {
+  it("every level has its own Daily, stable per date", () => {
     const levels = ["beginner", "easy", "medium", "hard", "expert", "master"] as const;
     const boards = levels.map((l) => generateDailyBoard("2026-06-11", l).flat().join(""));
     expect(new Set(boards).size).toBe(6);
@@ -52,18 +53,27 @@ describe("daily puzzle", () => {
     );
     for (const l of levels)
       expect(hasUniqueSolution(generateDailyBoard("2026-06-11", l))).toBe(true);
-    // Pinned like Medium's: a grader or generator change mustn't reshuffle a day's Dailies (and
+    // Pinned: a grader or generator change mustn't reshuffle a day's Dailies (and
     // their leaderboards) for players mid-day.
     expect(Object.fromEntries(levels.map((l, i) => [l, boards[i]]))).toMatchInlineSnapshot(`
       {
         "beginner": "100654708007010450480002130000000020300825640706400000098043071240506089503901260",
-        "easy": "804000002210749600000082710060000280340205900000000005009508007700460000425190863",
+        "easy": "804000002010049600000082710060000280300205900000000005009508007700400000420090863",
         "expert": "000000000005902700406305000830059000050083200004000000000000010600094070001007900",
         "hard": "870003490006000100050000700080005900700000000065102000030040800400507600600000003",
         "master": "470000090050010040000020000500009070013004080000050600000000700091030000000508009",
-        "medium": "109500000260310974080026053076002000851073269023000500090001000300200690000000030",
+        "medium": "000618500000059048805427000009501487700000001000000002452000000107802030030000000",
       }
     `);
+  });
+
+  it("every level's Daily is as hard as its name", () => {
+    const tiers = { beginner: [1, 1], easy: [1, 1], medium: [2, 3], hard: [3, 4], expert: [4, 4] };
+    for (const [level, [min, max]] of Object.entries(tiers))
+      for (const day of ["2026-12-23", "2026-12-24", "2027-02-11"]) {
+        const grade = gradePuzzle(generateDailyBoard(day, level as "medium"));
+        expect([level, day, grade >= min! && grade <= max!]).toEqual([level, day, true]);
+      }
   });
 
   it("Medium keeps the original key; the other levels add theirs", () => {

@@ -1270,31 +1270,20 @@ export function availableTechniques(
   return [...new Set(movesNow(board, appliedEliminations, variant).map((m) => m.technique))];
 }
 
-/** The first move of every technique on the board that's `wanted` (any, by default), easiest first. */
+/** The first move of every technique on the board, easiest first. */
 export function movesNow(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
   variant: Variant = "classic",
-  wanted: (move: SolveMove) => boolean = () => true,
 ): SolveMove[] {
   const s = stateWith(board, appliedEliminations, variant);
   const out: SolveMove[] = [];
   for (const find of FINDERS) {
-    let turnedDown = false;
-    const take = (moves: Iterable<SolveMove>) => {
-      for (const move of moves) {
-        if (out.some((m) => m.technique === move.technique)) continue;
-        if (!wanted(move)) {
-          turnedDown = true;
-          continue;
-        }
-        out.push(move);
-        if (find !== findBoxLineMove) return; // the one finder of two techniques
-      }
-    };
-    take(find(s));
-    // It gives its shortest chain only: that one turned down, any other will do.
-    if (find === findXYChainMove && turnedDown) take(find(s, true));
+    for (const move of find(s)) {
+      if (out.some((m) => m.technique === move.technique)) continue;
+      out.push(move);
+      if (find !== findBoxLineMove) break; // the one finder of two techniques
+    }
   }
   return out;
 }
@@ -1565,6 +1554,9 @@ interface DifficultyTarget {
   // ponytail: a move is a solver pass, and subsets and fish clear every instance in one pass, so
   // three triples count 1. Count instances if a subset-heavy Hard ever plays too long.
   hard?: [number, number];
+  // Acceptable count of cells a single fills at the solve's tightest point (`tightestPoint`),
+  // [min, max]: what sets Easy apart from Beginner, both singles only.
+  open?: [number, number];
   attempts?: number; // digs to try before falling back (default 60)
 }
 
@@ -1575,8 +1567,9 @@ interface DifficultyTarget {
 // Share of digs that fit, from 3000 per depth (attempts keep a miss under 0.5%):
 // Medium 2.9%, Hard 11%, Expert 5.1%, Master 3.3%. A dig costs 0.2 ms (50 cells) to 1.3 ms (60).
 const DIFFICULTY_TARGETS: Record<string, DifficultyTarget> = {
-  beginner: { removeTarget: 38, min: 1, max: 1, ideal: 1 },
-  easy: { removeTarget: 44, min: 1, max: 2, ideal: 1 },
+  beginner: { removeTarget: 38, min: 1, max: 1, ideal: 1, open: [7, 81] },
+  // Half the digs fit; Beginner's have about 14 cells open, never as few as an Easy's.
+  easy: { removeTarget: 50, min: 1, max: 1, ideal: 1, open: [2, 5] },
   // 60 attempts left 1 Medium in 5 singles-only.
   medium: { removeTarget: 50, min: 2, max: 3, ideal: 2, hard: [0, 1], attempts: 250 },
   hard: { removeTarget: 56, min: 3, max: 4, ideal: 4, hard: [1, 2], attempts: 120 },
@@ -1588,13 +1581,35 @@ const DIFFICULTY_TARGETS: Record<string, DifficultyTarget> = {
 // common. 3000 X digs of 58 cells graded 1/2/3/4/5/STUCK 24/12/0/14/5/44%; Hard fits 9.5% of its
 // digs, Expert 4.3%, Master 3.2% (1.7 ms a dig).
 const X_TARGETS: Record<string, DifficultyTarget> = {
-  beginner: { removeTarget: 46, min: 1, max: 1, ideal: 1 },
-  easy: { removeTarget: 52, min: 1, max: 2, ideal: 1 },
+  beginner: { removeTarget: 46, min: 1, max: 1, ideal: 1, open: [7, 81] },
+  easy: { removeTarget: 54, min: 1, max: 1, ideal: 1, open: [2, 5] },
   medium: { removeTarget: 56, min: 2, max: 3, ideal: 2, hard: [0, 1] },
   hard: { removeTarget: 56, min: 3, max: 4, ideal: 4, hard: [1, 2], attempts: 120 },
   expert: { removeTarget: 58, min: 4, max: 4, ideal: 4, hard: [3, 99], attempts: 150 },
   master: { removeTarget: 58, min: 5, max: 5, ideal: 5, hard: [5, 99], attempts: 300 },
 };
+
+// The last cells always go quickly and few are left to choose from: not what makes a board tight.
+const ENDGAME_CELLS = 12;
+/**
+ * The fewest cells a single fills at any moment of a singles-only solve, before its endgame: many
+ * means there's something to find wherever the player looks. 0 when singles run dry first.
+ */
+export function tightestPoint(puzzle: Grid, variant: Variant = "classic"): number {
+  const s = initState(puzzle, variant);
+  let left = s.board.filter((v) => !v).length;
+  let fewest = Infinity;
+  for (; left > ENDGAME_CELLS; left--) {
+    const cells = new Map<number, number>();
+    for (const { placement: p } of [...findNakedSingleMove(s), ...findHiddenSingleMove(s)])
+      cells.set(idx(p!.r, p!.c), p!.num);
+    fewest = Math.min(fewest, cells.size);
+    const [next] = cells;
+    if (!next) return 0;
+    place(s, ...next);
+  }
+  return fewest;
+}
 
 /**
  * Generate a puzzle matching the requested difficulty. Always returns a board
@@ -1615,6 +1630,7 @@ export function generateGradedPuzzle(
   ] ?? { removeTarget: 42, min: 1, max: STUCK, ideal: 3 };
   const removeTarget = target.removeTarget;
   const [minHard, maxHard] = target.hard ?? [0, Infinity];
+  const [minOpen, maxOpen] = target.open ?? [0, Infinity];
   maxAttempts ??= target.attempts ?? 60;
 
   let best: GradedPuzzle | null = null;
@@ -1624,7 +1640,8 @@ export function generateGradedPuzzle(
     const gp = generatePuzzle(removeTarget, rng, variant);
     const { grade, moves } = solveLogically(gp.puzzle, variant);
     const hard = moves[3]! + moves[4]! + moves[5]!;
-    const off = Math.max(minHard - hard, hard - maxHard, 0);
+    const open = target.open && grade === 1 ? tightestPoint(gp.puzzle, variant) : minOpen;
+    const off = Math.max(minHard - hard, hard - maxHard, minOpen - open, open - maxOpen, 0);
     const graded: GradedPuzzle = { ...gp, puzzle: cloneGrid(gp.puzzle), grade };
     if (grade >= target.min && grade <= target.max && off === 0) return graded;
     // Only solved boards (grade < STUCK) are eligible fallbacks.
