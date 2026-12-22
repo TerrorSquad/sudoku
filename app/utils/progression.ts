@@ -2,11 +2,21 @@
 // technique of the week. Pure; unit-tested in tests/progression.test.ts.
 
 import type { Difficulty } from "../types/sudoku";
-import type { TechniqueId } from "./sudokuGrader";
+
+import { isAdvanced, type TechniqueId } from "./sudokuGrader";
 
 // ---- Difficulty unlocks -------------------------------------------------------------------
 
-export const LADDER: Difficulty[] = ["beginner", "easy", "medium", "hard", "expert", "master"];
+export const LADDER: Difficulty[] = [
+  "beginner",
+  "easy",
+  "medium",
+  "hard",
+  "expert",
+  "master",
+  "extreme",
+  "nightmare",
+];
 /** Wins at the level below (or harder) that open the next one. */
 const WINS_TO_UNLOCK = 2;
 
@@ -63,7 +73,7 @@ export function withZenWins(wins: WinsByDifficulty, zen: unknown): WinsByDifficu
 
 // ---- Technique path -----------------------------------------------------------------------
 
-export type Tier = "Basic" | "Intermediate" | "Advanced" | "Expert";
+export type Tier = "Basic" | "Intermediate" | "Advanced" | "Expert" | "Extreme" | "Nightmare";
 
 /** The Academy's techniques in its order, which is also the path's challenge order. */
 export const ACADEMY_TECHNIQUES: { id: TechniqueId; tier: Tier }[] = [
@@ -92,6 +102,18 @@ export const ACADEMY_TECHNIQUES: { id: TechniqueId; tier: Tier }[] = [
   { id: "bug-plus-one", tier: "Expert" },
   { id: "xy-chain", tier: "Expert" },
   { id: "finned-swordfish", tier: "Expert" },
+  { id: "unique-rectangle-2", tier: "Extreme" },
+  { id: "unique-rectangle-4", tier: "Extreme" },
+  { id: "hidden-rectangle", tier: "Extreme" },
+  { id: "x-chain", tier: "Extreme" },
+  { id: "finned-jellyfish", tier: "Extreme" },
+  { id: "wxyz-wing", tier: "Extreme" },
+  { id: "als-xz", tier: "Extreme" },
+  { id: "sue-de-coq", tier: "Extreme" },
+  { id: "aic", tier: "Extreme" },
+  { id: "als-xy-wing", tier: "Nightmare" },
+  { id: "cell-forcing", tier: "Nightmare" },
+  { id: "unit-forcing", tier: "Nightmare" },
 ];
 
 /**
@@ -105,6 +127,12 @@ export const RARE_IN_PUZZLES: ReadonlySet<TechniqueId> = new Set([
   "hidden-quad",
   "jellyfish",
   "simple-coloring",
+  // Found, but after 4 to 15 s of searching.
+  "unique-rectangle-2",
+  "unique-rectangle-4",
+  "x-chain",
+  "finned-jellyfish",
+  "sue-de-coq",
 ]);
 
 /** The first technique on the path not yet completed; null once all are. */
@@ -168,6 +196,18 @@ export const BUILDS_ON: Partial<Record<TechniqueId, TechniqueId[]>> = {
   // An XY-Wing is a three-cell XY-Chain.
   "xy-chain": ["xy-wing"],
   "finned-swordfish": ["finned-x-wing", "swordfish"],
+  "unique-rectangle-2": ["unique-rectangle"],
+  "unique-rectangle-4": ["unique-rectangle"],
+  "hidden-rectangle": ["unique-rectangle-4"],
+  "x-chain": ["simple-coloring"],
+  "finned-jellyfish": ["finned-swordfish"],
+  "wxyz-wing": ["xyz-wing"],
+  "als-xz": ["wxyz-wing"],
+  "sue-de-coq": ["als-xz"],
+  aic: ["x-chain", "xy-chain"],
+  "als-xy-wing": ["als-xz"],
+  "cell-forcing": ["aic"],
+  "unit-forcing": ["cell-forcing"],
 };
 
 /**
@@ -204,6 +244,18 @@ export const MAP_COLUMN: Record<TechniqueId, number> = {
   "simple-coloring": 5, // under the kite it builds on
   "xy-chain": 6,
   "finned-swordfish": 8, // under the Finned X-Wing and Swordfish it builds on
+  "unique-rectangle-2": 1,
+  "unique-rectangle-4": 0,
+  "hidden-rectangle": 2,
+  "x-chain": 5,
+  "finned-jellyfish": 8,
+  "wxyz-wing": 4,
+  "als-xz": 3,
+  "sue-de-coq": 7,
+  aic: 6,
+  "als-xy-wing": 3,
+  "cell-forcing": 6,
+  "unit-forcing": 7,
 };
 
 // ---- Lesson stars --------------------------------------------------------------------------
@@ -254,9 +306,12 @@ export function mergeStars(a: unknown, b: unknown): Record<string, number> {
 
 // ---- Technique of the week ----------------------------------------------------------------
 
-/** Techniques the generator reliably finds puzzles for, so the week's puzzle is a real one. */
+/**
+ * Techniques the generator reliably finds puzzles for, so the week's puzzle is a real one. None of
+ * the advanced ones: the week is for everyone (and a longer list would shift the rotation).
+ */
 export const WEEKLY_TECHNIQUES = ACADEMY_TECHNIQUES.map((t) => t.id).filter(
-  (id) => !RARE_IN_PUZZLES.has(id),
+  (id) => !RARE_IN_PUZZLES.has(id) && !isAdvanced(id),
 );
 
 const DAY = 86_400_000;

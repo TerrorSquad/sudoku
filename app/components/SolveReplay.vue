@@ -19,15 +19,21 @@ const emit = defineEmits<{
   frame: [board: Grid, placed: Placement | null];
 }>();
 
-const { start, moves, marks } = replayOf(props.puzzle, props.placements, props.stuck);
+const { start, moves } = replayOf(props.puzzle, props.placements, []);
+// The stuck moments may come after the replay opens (useWinResult, analyseWin).
+const marks = computed(() => replayOf(props.puzzle, props.placements, props.stuck).marks);
 const last = moves.length;
 
 const step = ref(0);
 const board = computed(() => boardAt(start, moves, step.value));
 const placed = computed(() => moves[step.value - 1] ?? null);
-const mark = computed(() => marks.find((m) => m.step === step.value));
-const hard = hardMoves(start, moves, props.variant);
-const best = computed(() => hard.find((h) => h.step === step.value));
+const mark = computed(() => marks.value.find((m) => m.step === step.value));
+const hard = ref<ReturnType<typeof hardMoves>>([]);
+hardMovesOf(start, moves, props.variant).then(
+  (found) => (hard.value = found),
+  () => {}, // no gold marks then
+);
+const best = computed(() => hard.value.find((h) => h.step === step.value));
 const in3d = ref(false);
 watch([board, placed], ([b, p]) => emit("frame", b, p), { immediate: true });
 

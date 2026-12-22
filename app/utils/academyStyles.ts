@@ -29,4 +29,14 @@ export const TIER_STYLES: Record<Tier, { badge: string; heading: string; border:
     heading: "dark:text-rose-300 text-rose-600",
     border: "border-rose-500/20 hover:border-rose-500/50",
   },
+  Extreme: {
+    badge: "bg-orange-500/15 dark:text-orange-300 text-orange-700 border-orange-500/30",
+    heading: "dark:text-orange-300 text-orange-700",
+    border: "border-orange-500/20 hover:border-orange-500/50",
+  },
+  Nightmare: {
+    badge: "bg-indigo-500/15 dark:text-indigo-300 text-indigo-700 border-indigo-500/30",
+    heading: "dark:text-indigo-300 text-indigo-700",
+    border: "border-indigo-500/20 hover:border-indigo-500/50",
+  },
 };

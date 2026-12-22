@@ -57,8 +57,19 @@ describe("difficulty unlocks", () => {
   });
 
   it("lists what is locked, counting saves as open", () => {
-    expect(lockedLevels({}, () => false)).toEqual(["hard", "expert", "master"]);
-    expect(lockedLevels({}, (d) => d === "expert")).toEqual(["hard", "master"]);
+    expect(lockedLevels({}, () => false)).toEqual([
+      "hard",
+      "expert",
+      "master",
+      "extreme",
+      "nightmare",
+    ]);
+    expect(lockedLevels({}, (d) => d === "expert")).toEqual([
+      "hard",
+      "master",
+      "extreme",
+      "nightmare",
+    ]);
   });
 
   it("adds Zen wins, which score nothing, and ignores malformed Zen data", () => {
@@ -73,7 +84,7 @@ describe("difficulty unlocks", () => {
 
 describe("technique path", () => {
   it("walks the Academy order", () => {
-    expect(ACADEMY_TECHNIQUES).toHaveLength(25);
+    expect(ACADEMY_TECHNIQUES).toHaveLength(37);
     expect(nextChallenge([])).toBe("naked-single");
     expect(nextChallenge(["naked-single"])).toBe("hidden-single");
     expect(nextChallenge(ACADEMY_TECHNIQUES.map((t) => t.id))).toBeNull();
@@ -96,8 +107,8 @@ describe("lesson flow", () => {
     expect(nextLesson("pointing", ["naked-single"], false)).toBe("box-line");
     expect(nextLesson("x-wing", ["naked-single"], false)).toBe("swordfish");
     expect(nextLesson("hidden-single", ["naked-single", "hidden-single"], true)).toBe("pointing");
-    expect(nextLesson("finned-swordfish", all, true)).toBeNull();
-    expect(nextLesson("finned-swordfish", [], false)).toBeNull();
+    expect(nextLesson("unit-forcing", all, true)).toBeNull();
+    expect(nextLesson("unit-forcing", [], false)).toBeNull();
   });
 
   it("gives 3 stars for no slips, 2 for one, else 1", () => {
@@ -146,10 +157,15 @@ describe("technique of the week", () => {
     expect(seen.size).toBe(WEEKLY_TECHNIQUES.length);
     expect(WEEKLY_TECHNIQUES.some((id) => RARE_IN_PUZZLES.has(id))).toBe(false);
     expect([...RARE_IN_PUZZLES].toSorted()).toEqual([
+      "finned-jellyfish",
       "hidden-quad",
       "jellyfish",
       "naked-quad",
       "simple-coloring",
+      "sue-de-coq",
+      "unique-rectangle-2",
+      "unique-rectangle-4",
+      "x-chain",
     ]);
   });
 });

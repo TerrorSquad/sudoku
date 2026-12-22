@@ -31,6 +31,18 @@ const ALL: TechniqueId[] = [
   "empty-rectangle",
   "xy-chain",
   "finned-swordfish",
+  "unique-rectangle-2",
+  "unique-rectangle-4",
+  "hidden-rectangle",
+  "x-chain",
+  "finned-jellyfish",
+  "wxyz-wing",
+  "als-xz",
+  "sue-de-coq",
+  "aic",
+  "als-xy-wing",
+  "cell-forcing",
+  "unit-forcing",
 ];
 
 describe("practice puzzles", () => {

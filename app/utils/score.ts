@@ -31,6 +31,8 @@ const BASE: Record<string, number> = {
   hard: 700,
   expert: 1100,
   master: 1600,
+  extreme: 2200,
+  nightmare: 3000,
   custom: 300,
 };
 
@@ -42,6 +44,8 @@ const PAR: Record<string, number> = {
   hard: 900,
   expert: 1200,
   master: 1500,
+  extreme: 1800,
+  nightmare: 2400,
   custom: 600,
 };
 

@@ -37,7 +37,7 @@ export const turnUnit = (u: BoardUnit, turn: number): BoardUnit => ({
 
 type Move = Pick<
   SolveMove,
-  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit"
+  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit" | "chains" | "sets"
 >;
 /** The same move on the board as the player sees it (a symmetry keeps it a valid move). */
 export const turnMove = <M extends Move>(m: M, turn: number): M => ({
@@ -46,6 +46,8 @@ export const turnMove = <M extends Move>(m: M, turn: number): M => ({
   eliminations: m.eliminations.map((p) => turnCell(p, turn)),
   placement: m.placement && turnCell(m.placement, turn),
   unit: m.unit && turnKind(m.unit, turn),
+  chains: m.chains?.map((chain) => chain.map((p) => turnCell(p, turn))),
+  sets: m.sets?.map((cells) => cells.map((p) => turnCell(p, turn))),
 });
 
 /** Pencil marks looked up by displayed position. */

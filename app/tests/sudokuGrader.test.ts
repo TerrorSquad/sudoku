@@ -77,7 +77,7 @@ describe("sudokuGrader — logical solver", () => {
 });
 
 describe("sudokuGrader — graded generation", () => {
-  it.each(["beginner", "easy", "medium", "hard", "expert", "master"])(
+  it.each(["beginner", "easy", "medium", "hard", "expert", "master", "extreme", "nightmare"])(
     "always returns a fully logically-solvable %s puzzle (never STUCK)",
     (difficulty) => {
       const gp = generateGradedPuzzle(difficulty, makeRng(2026));

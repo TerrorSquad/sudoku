@@ -28,7 +28,7 @@ export type Mark =
 
 type PatternMove = Pick<
   SolveMove,
-  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit"
+  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit" | "chains" | "sets"
 >;
 /** Whether (r, c) has pencil mark n; empty or filled cells have none. */
 type HasMark = (r: number, c: number, n: number) => boolean;
@@ -203,6 +203,40 @@ function link(has: HasMark, a: CellRC, b: CellRC, n: number | undefined, style: 
   };
 }
 
+const cellFrame = ({ r, c }: CellRC): Mark => ({ kind: "frame", x: c, y: r, w: 1, h: 1 });
+
+/**
+ * A move's chains, link by link: strong links solid, weak ones dashed, the marks each link makes
+ * true in pen blue and those it rules out in the second tone. A forcing chain ends on the mark it
+ * removes, so without `result` that end is left out.
+ */
+function chainMarks(move: PatternMove, result: boolean): Mark[] {
+  const forcing = move.technique.endsWith("-forcing");
+  const lines = new Map<string, Mark>();
+  const ringed = new Map<string, Mark>();
+  for (const whole of move.chains ?? []) {
+    const marks = forcing && !result ? whole.slice(0, -1) : whole;
+    for (const [i, m] of marks.entries()) {
+      const on = (i % 2 === 0) === forcing;
+      const next = marks[i + 1];
+      const key = `${m.r}${m.c}${m.num}`;
+      const last = forcing && i === whole.length - 1;
+      // The two ends of an X-Chain or AIC are what counts: one of them is true.
+      const end = !forcing && (i === 0 || i === marks.length - 1);
+      if (!last && !ringed.has(key))
+        ringed.set(key, rings([m], m.num, on || end ? "pattern" : "alt")[0]!);
+      if (next)
+        lines.set(`${key}-${next.r}${next.c}${next.num}`, {
+          kind: "line",
+          a: anchor(m.r, m.c, m.num),
+          b: anchor(next.r, next.c, next.num),
+          style: on ? "weak" : "strong",
+        });
+    }
+  }
+  return [...lines.values(), ...ringed.values()];
+}
+
 /**
  * The marks that draw `move`'s pattern; `has` tells which pencil marks the board shows. Without
  * `result`, only the pattern: no crosses or placement, and no line reaching the cells it changes.
@@ -268,6 +302,8 @@ function draw(move: PatternMove, has: HasMark, result: boolean): Mark[] {
       return finned(move, n, result, 2);
     case "finned-swordfish":
       return finned(move, n, result, 3);
+    case "finned-jellyfish":
+      return finned(move, n, result, 4);
     case "skyscraper":
     case "two-string-kite": {
       const [n1, f1, n2, f2] = t;
@@ -347,8 +383,49 @@ function draw(move: PatternMove, has: HasMark, result: boolean): Mark[] {
       }
       return [...out, ...crosses(elims)];
     }
-    case "unique-rectangle": {
-      const all = uniq([...t, ...elims]);
+    case "x-chain":
+    case "aic":
+    case "cell-forcing":
+    case "unit-forcing":
+      return [...chainMarks(move, result), ...crosses(elims)];
+    case "wxyz-wing":
+    case "als-xz":
+    case "als-xy-wing": {
+      // Each set's cells framed; the digit they pass on ringed, the ones they can't share in the
+      // second tone.
+      const [z, ...shared] = move.digits;
+      const sets = move.sets ?? [];
+      const holding = (cells: CellRC[], d: number) => cells.filter((q) => has(q.r, q.c, d));
+      const both = (a: CellRC[] = [], b: CellRC[] = [], d = 0) =>
+        [...holding(a, d), ...holding(b, d)].flatMap((q) => rings([q], d, "alt"));
+      return [
+        ...sets.flatMap((cells) => cells.map(cellFrame)),
+        ...sets.slice(0, 2).flatMap((cells) => rings(holding(cells, z!), z!)),
+        ...(sets.length === 3
+          ? [...both(sets[0], sets[2], shared[0]), ...both(sets[1], sets[2], shared[1])]
+          : both(sets[0], sets[1], shared[0])),
+        ...crosses(elims),
+      ];
+    }
+    case "sue-de-coq": {
+      const [mid, line, inBox] = move.sets ?? [];
+      if (!mid || !line || !inBox) return [];
+      const ringed = (cells: CellRC[], tone: "pattern" | "alt") =>
+        cells.flatMap((q) => marksOf(has, q).flatMap((d) => rings([q], d, tone)));
+      return [
+        frame("box", mid[0]!),
+        frame(sharedUnit([...mid, ...line], ["row", "col"]) ?? "row", mid[0]!),
+        ...ringed(line, "pattern"),
+        ...ringed(inBox, "alt"),
+        ...mid.map(cellFrame),
+        ...crosses(elims),
+      ];
+    }
+    case "unique-rectangle":
+    case "unique-rectangle-2":
+    case "unique-rectangle-4":
+    case "hidden-rectangle": {
+      const all = move.technique === "unique-rectangle" ? uniq([...t, ...elims]) : t;
       const rs = [...new Set(all.map((q) => q.r))].toSorted((x, y) => x - y);
       const cs = [...new Set(all.map((q) => q.c))].toSorted((x, y) => x - y);
       if (rs.length !== 2 || cs.length !== 2) return crosses(elims);

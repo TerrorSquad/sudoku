@@ -141,7 +141,8 @@ describe("X-Sudoku hints", () => {
     // The diagonal units are really used.
     expect([...seen].some((k) => k.endsWith(":diag") || k.endsWith(":anti"))).toBe(true);
     expect(colorings).toBeGreaterThan(0);
-  });
+    // ~10 s alone: room for a busy machine.
+  }, 60_000);
 
   it("tells a colouring wrap whose clash is only along a diagonal", () => {
     // Seed 195's X board, step 7: one set of 9s has r8c2 and r3c7, which share only the

@@ -21,7 +21,7 @@ const rushId = useId();
     <div
       role="group"
       :aria-labelledby="timedId"
-      class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
+      class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"
       data-testid="spot-it"
     >
       <button
@@ -48,7 +48,7 @@ const rushId = useId();
     <div
       role="group"
       :aria-labelledby="rushId"
-      class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
+      class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"
       data-testid="spot-rush"
     >
       <button

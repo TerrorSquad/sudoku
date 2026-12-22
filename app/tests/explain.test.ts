@@ -290,6 +290,67 @@ function factCheck(L: Lesson, text: string, all: string[] = []): boolean {
     });
     return true;
   }
+  const holds = (list: string, ds: string) =>
+    expect(new Set(cellsIn(list).flatMap(marks))).toEqual(new Set(nums(ds)));
+  if (
+    (m =
+      /^The corner at (.+) holds only (\d) and (\d), and the other corners .*rectangle, (.+), can hold/.exec(
+        text,
+      ))
+  ) {
+    holds(m[1]!, `${m[2]} ${m[3]}`);
+    for (const p of cellsIn(m[4]!))
+      expect(marks(p)).toEqual(expect.arrayContaining([Number(m[2]), Number(m[3])]));
+    return true;
+  }
+  if ((m = /^The other two corners of the rectangle, (.+), hold (.+)\.$/.exec(text))) {
+    for (const p of cellsIn(m[1]!)) expect(marks(p).toSorted()).toEqual(nums(m[2]!).toSorted());
+    return true;
+  }
+  if ((m = /^The chain runs from (\d) at (.+) to (\d) at (.+)\.$/.exec(text))) {
+    expect(marks(cellsIn(m[2]!)[0]!)).toContain(Number(m[1]));
+    expect(marks(cellsIn(m[4]!)[0]!)).toContain(Number(m[3]));
+    return true;
+  }
+  if ((m = /^The cell at (.+) has to be (.+)\.$/.exec(text))) {
+    holds(m[1]!, m[2]!);
+    return true;
+  }
+  if ((m = /^One of these cells has to be (\d): (.+)\.$/.exec(text))) {
+    const d = Number(m[1]);
+    const list = cellsIn(m[2]!);
+    const units = (["row", "col", "box"] as K[]).flatMap((k) =>
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => spots(k, n, d)),
+    );
+    expect(
+      units.some(
+        (u) => u.length === list.length && u.every((p) => list.some((q) => key(p) === key(q))),
+      ),
+    ).toBe(true);
+    return true;
+  }
+  if (
+    (m =
+      /^(?:The cell at (.+) holds (.+): two digits for one cell|The (\d) cells at (.+) hold only (.+) between them, one digit too many)\.$/.exec(
+        text,
+      ))
+  ) {
+    const list = m[1] ?? m[4]!;
+    const ds = m[2] ?? m[5]!;
+    holds(list, ds);
+    expect(cellsIn(list)).toHaveLength(Number(m[3] ?? 1));
+    expect(nums(ds)).toHaveLength(cellsIn(list).length + 1);
+    return true;
+  }
+  if (
+    (m =
+      /^(?:Where (?:row|column) \d crosses box \d, the cells at|On the rest of the (?:row|column), take|In the rest of the box, take) (.+?),? (?:hold|with only) (.+)\.$/.exec(
+        text,
+      ))
+  ) {
+    holds(m[1]!, m[2]!);
+    return true;
+  }
   if ((m = /^Row (\d)'s spot and row (\d)'s spot in column (\d) see each other/.exec(text))) {
     for (const r of [m[1], m[2]])
       expect(marks({ r: Number(r) - 1, c: Number(m[3]) - 1 })).toBeTruthy();

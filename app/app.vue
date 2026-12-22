@@ -302,7 +302,7 @@ const score = useScore();
 const records = useRecords();
 // The win modal's result (score, notes, records, what it took): null for a game over.
 const winResult = ref<WinResult | null>(null);
-const { recordWin } = useWinResult(t);
+const { recordWin, analyseWin } = useWinResult(t);
 
 // Practice and custom boards don't count: a one-blank custom board could be won over and over.
 const countsForRecords = () => !practiceTechnique.value && activeDifficulty.value !== "custom";
@@ -339,8 +339,9 @@ const boardTechniques = computed<TechniqueId[]>(() => {
 // answer would tell which guesses are right). A wrong entry is left out here too, else it could
 // turn every name to text; a pick then points at it first, as Hint does.
 // ponytail: runs the finders a second time per move. Measured in Node: one pass is 0.5 ms (Easy)
-// to 2 ms (Expert), so both are about 3 ms a move, 12 ms at 4x CPU throttle, on phones too now
-// that the list shows there. Share one pass, or move it off the move's frame, if that grows.
+// to 2 ms (Expert). Where only the advanced techniques apply, a mark or digit that changes the
+// solver's board costs a search of them (`allMoves` keeps the last ones). Move it off the move's
+// frame if that grows.
 const peekMoves = computed<SolveMove[]>(() => (panelIdle() ? engine.peekMoves(rightDigits()) : []));
 const peekable = computed(() => [...new Set(peekMoves.value.map((m) => m.technique))]);
 function rightDigits(): Grid {
@@ -486,7 +487,7 @@ function triggerLocalModal(title: string, message: string, win: boolean = false)
   if (!win) return;
   cue("win");
   flashWin();
-  const { result, toasts, opened, unlock } = recordWin({
+  const game = {
     difficulty: activeDifficulty.value,
     variant: gameVariant.value,
     daily: isDailyMode.value,
@@ -502,8 +503,10 @@ function triggerLocalModal(title: string, message: string, win: boolean = false)
     initialBoard: initialBoard.value,
     placements: placements.value,
     lockedBefore,
-  });
+  };
+  const { result, toasts, opened, unlock } = recordWin(game);
   winResult.value = result;
+  void analyseWin(game, winResult.value); // the ref's own copy, so the modal sees it fill in
   toastIds.value.push(...toasts);
   justUnlocked.value ??= opened;
   if (unlock) cue("unlock");

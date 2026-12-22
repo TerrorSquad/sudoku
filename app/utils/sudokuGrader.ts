@@ -1,5 +1,18 @@
 import type { Grid, Variant } from "../types/sudoku";
 
+import {
+  findAicMove,
+  findAlsXyWingMove,
+  findAlsXzMove,
+  findCellForcingMove,
+  findHiddenRectangleMove,
+  findSueDeCoqMove,
+  findUniqueRectangle2Move,
+  findUniqueRectangle4Move,
+  findUnitForcingMove,
+  findWxyzWingMove,
+  findXChainMove,
+} from "./advancedFinders";
 import { cloneGrid, generatePuzzle, type Rng, type GeneratedPuzzle } from "./sudokuCore";
 
 // Logical solver used to grade puzzles by the hardest technique required,
@@ -12,19 +25,22 @@ import { cloneGrid, generatePuzzle, type Rng, type GeneratedPuzzle } from "./sud
 //   4 — naked/hidden quad, Swordfish, Skyscraper, 2-String Kite, Empty Rectangle,
 //       Finned X-Wing, Unique Rectangle, XY-Wing, W-Wing
 //   5 — Jellyfish, Finned Swordfish, XYZ-Wing, Simple Coloring, BUG+1, XY-Chain
+//   6 — Unique Rectangle 2 and 4, Hidden Rectangle, X-Chain, Finned Jellyfish, WXYZ-Wing, ALS-XZ,
+//       Sue de Coq, AIC (advancedFinders.ts, as is 7)
+//   7 — ALS-XY-Wing, cell and unit forcing chains
 
-// 1..5 = hardest technique tier required to fully solve.
+// 1..7 = hardest technique tier required to fully solve.
 // STUCK = no implemented technique makes progress (needs guessing / a technique
 // we don't model). STUCK puzzles are never accepted for generated games — that
 // guarantees the hint engine (a superset of these techniques) can always find a
 // real move and never has to fall back to revealing the answer.
-export type Grade = 1 | 2 | 3 | 4 | 5 | 6;
-export const STUCK: Grade = 6;
+export type Grade = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const STUCK: Grade = 8;
 
-const bit = (v: number) => 1 << (v - 1);
+export const bit = (v: number) => 1 << (v - 1);
 const ALL_MASK = 0x1ff;
 
-function popcount(x: number): number {
+export function popcount(x: number): number {
   let count = 0;
   while (x) {
     x &= x - 1;
@@ -33,16 +49,16 @@ function popcount(x: number): number {
   return count;
 }
 
-function maskDigits(mask: number): number[] {
+export function maskDigits(mask: number): number[] {
   const out: number[] = [];
   for (let v = 1; v <= 9; v++) if (mask & bit(v)) out.push(v);
   return out;
 }
 
 // Precomputed units (rows, cols, boxes) and peers as 81-cell indices.
-const ROWS: number[][] = [];
-const COLS: number[][] = [];
-const BOXES: number[][] = [];
+export const ROWS: number[][] = [];
+export const COLS: number[][] = [];
+export const BOXES: number[][] = [];
 for (let u = 0; u < 9; u++) {
   ROWS.push(Array.from({ length: 9 }, (_, i) => u * 9 + i));
   COLS.push(Array.from({ length: 9 }, (_, i) => i * 9 + u));
@@ -52,7 +68,7 @@ for (let u = 0; u < 9; u++) {
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box.push((br + r) * 9 + bc + c);
   BOXES.push(box);
 }
-const ALL_UNITS = [...ROWS, ...COLS, ...BOXES];
+export const ALL_UNITS = [...ROWS, ...COLS, ...BOXES];
 
 const PEERS: number[][] = Array.from({ length: 81 }, (_, i) => {
   const r = Math.floor(i / 9);
@@ -77,7 +93,12 @@ const X_PEERS: number[][] = PEERS.map((peers, i) => {
   return [...set];
 });
 
-function* combos(items: number[], k: number, start = 0, acc: number[] = []): Generator<number[]> {
+export function* combos(
+  items: number[],
+  k: number,
+  start = 0,
+  acc: number[] = [],
+): Generator<number[]> {
   if (acc.length === k) {
     yield [...acc];
     return;
@@ -89,7 +110,7 @@ function* combos(items: number[], k: number, start = 0, acc: number[] = []): Gen
   }
 }
 
-interface SolveState {
+export interface SolveState {
   board: number[]; // 81 cells, 0 = empty
   cands: number[]; // candidate bitmask per cell, 0 for filled
   x: boolean; // X-Sudoku
@@ -410,7 +431,19 @@ export type TechniqueId =
   | "finned-swordfish"
   | "w-wing"
   | "bug-plus-one"
-  | "xy-chain";
+  | "xy-chain"
+  | "unique-rectangle-2"
+  | "unique-rectangle-4"
+  | "hidden-rectangle"
+  | "x-chain"
+  | "finned-jellyfish"
+  | "wxyz-wing"
+  | "als-xz"
+  | "sue-de-coq"
+  | "aic"
+  | "als-xy-wing"
+  | "cell-forcing"
+  | "unit-forcing";
 
 export interface CellRC {
   r: number;
@@ -430,9 +463,16 @@ export interface SolveMove {
   triggers: CellRC[]; // the pattern cells that justify the move
   digits: number[]; // the digit(s) the technique is about
   unit?: BoardUnit["kind"]; // a hidden single: the kind of unit it is the only spot in
+  /**
+   * A chain's marks in order, true and false in turn: an X-Chain's or AIC's one chain starts false
+   * (its first link is strong), a forcing chain's several start true and end on the removed mark.
+   */
+  chains?: DigitAt[][];
+  /** The cell groups: an ALS move's sets (the middle one last), a Sue de Coq's meeting, line and box. */
+  sets?: CellRC[][];
 }
 
-const rc = (i: number): CellRC => ({ r: Math.floor(i / 9), c: i % 9 });
+export const rc = (i: number): CellRC => ({ r: Math.floor(i / 9), c: i % 9 });
 const idx = (r: number, c: number) => r * 9 + c;
 
 function* findNakedSingleMove(s: SolveState): Generator<SolveMove> {
@@ -768,7 +808,7 @@ function* findXYZWingMove(s: SolveState): Generator<SolveMove> {
   }
 }
 
-const sees = (s: SolveState, a: number, b: number) => a !== b && s.peers[a]!.includes(b);
+export const sees = (s: SolveState, a: number, b: number) => a !== b && s.peers[a]!.includes(b);
 const boxOf = (i: number) => Math.floor(Math.floor(i / 9) / 3) * 3 + Math.floor((i % 9) / 3);
 
 /** Every unit where digit v has exactly two candidates: its strong links, as cell pairs. */
@@ -996,7 +1036,12 @@ function* findSimpleColoringMove(s: SolveState): Generator<SolveMove> {
 // If no fin cell is v, the fish is real and clears v from its k cover columns; if one is, v is
 // gone from the rest of the fin's box. Cover-column cells inside that box, off the base rows, lose v
 // either way. Sashimi (a corner already missing) follows the same logic.
-function* findFinnedFishMove(s: SolveState, k: 2 | 3): Generator<SolveMove> {
+const FINNED_TECH = {
+  2: "finned-x-wing",
+  3: "finned-swordfish",
+  4: "finned-jellyfish",
+} as const;
+function* findFinnedFishMove(s: SolveState, k: 2 | 3 | 4): Generator<SolveMove> {
   for (const baseIsRow of [true, false]) {
     const cell = (u: number, p: number) => (baseIsRow ? idx(u, p) : idx(p, u));
     for (let v = 1; v <= 9; v++) {
@@ -1040,8 +1085,8 @@ function* findFinnedFishMove(s: SolveState, k: 2 | 3): Generator<SolveMove> {
           }
           if (elims.length) {
             yield {
-              technique: k === 2 ? "finned-x-wing" : "finned-swordfish",
-              tier: k === 2 ? 4 : 5,
+              technique: FINNED_TECH[k],
+              tier: k === 4 ? 6 : k === 3 ? 5 : 4,
               eliminations: elims,
               triggers: base.flatMap((u) => pos[u]!.map((p) => rc(cell(u, p)))),
               digits: [v],
@@ -1212,6 +1257,22 @@ const FINDERS: ((s: SolveState, all?: boolean) => Iterable<SolveMove>)[] = [
   findXYChainMove,
 ];
 
+// Tried only when nothing above is on the board: they're slower, and chains are on nearly every one.
+const ADVANCED: { tier: Grade; find: (s: SolveState) => Iterable<SolveMove> }[] = [
+  { tier: 6, find: findUniqueRectangle2Move },
+  { tier: 6, find: findUniqueRectangle4Move },
+  { tier: 6, find: findHiddenRectangleMove },
+  { tier: 6, find: findXChainMove },
+  { tier: 6, find: (s) => findFinnedFishMove(s, 4) },
+  { tier: 6, find: findWxyzWingMove },
+  { tier: 6, find: findAlsXzMove },
+  { tier: 6, find: findSueDeCoqMove },
+  { tier: 6, find: findAicMove },
+  { tier: 7, find: findAlsXyWingMove },
+  { tier: 7, find: findCellForcingMove },
+  { tier: 7, find: findUnitForcingMove },
+];
+
 /** The first move a finder sees, the rest never worked out. */
 function first(moves: Iterable<SolveMove>): SolveMove | null {
   for (const move of moves) return move;
@@ -1219,7 +1280,7 @@ function first(moves: Iterable<SolveMove>): SolveMove | null {
 }
 
 function findNextMove(s: SolveState): SolveMove | null {
-  for (const find of FINDERS) {
+  for (const find of [...FINDERS, ...ADVANCED.map((a) => a.find)]) {
     const move = first(find(s));
     if (move) return move;
   }
@@ -1270,7 +1331,11 @@ export function availableTechniques(
   return [...new Set(movesNow(board, appliedEliminations, variant).map((m) => m.technique))];
 }
 
-/** The first move of every technique on the board, easiest first. */
+/**
+ * The first move of every technique up to tier 5 on the board, easiest first. The advanced ones are
+ * `allMoves`' alone: this reads the player's notes, so a search per pencil mark for a name that
+ * only their marks give.
+ */
 export function movesNow(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
@@ -1288,14 +1353,31 @@ export function movesNow(
   return out;
 }
 
-/** Every move of every kind on the board, easiest first. */
+// The last boards' advanced moves: every edit asks again, mostly about marks that change nothing.
+const advancedMoves = new Map<string, SolveMove[]>();
+const KEPT = 50;
+
+/**
+ * Every move of every kind on the board, easiest first; of the advanced ones only the easiest kind
+ * that applies, and only when nothing else does.
+ */
 export function allMoves(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
   variant: Variant = "classic",
 ): SolveMove[] {
   const s = stateWith(board, appliedEliminations, variant);
-  return FINDERS.flatMap((find) => [...find(s, true)]);
+  const moves = FINDERS.flatMap((find) => [...find(s, true)]);
+  if (moves.length) return moves;
+  const key = `${variant} ${s.board.join("")} ${s.cands.join()}`;
+  let found = advancedMoves.get(key);
+  if (!found) {
+    found = [];
+    for (const { find } of ADVANCED) if ((found = [...find(s)]).length) break;
+    if (advancedMoves.size >= KEPT) advancedMoves.delete(advancedMoves.keys().next().value!);
+    advancedMoves.set(key, found);
+  }
+  return [...found];
 }
 
 const sameMark = (a: DigitAt, b: DigitAt) => a.r === b.r && a.c === b.c && a.num === b.num;
@@ -1477,11 +1559,18 @@ interface LogicalSolveResult {
   moves: number[];
 }
 
-/** Solve as far as pure logic allows; grade = hardest tier that was needed. */
-export function solveLogically(puzzle: Grid, variant: Variant = "classic"): LogicalSolveResult {
+/**
+ * Solve as far as pure logic allows; grade = hardest tier that was needed. A board past `maxTier`
+ * is STUCK: the levels up to Master don't pay for the slow finders, only to throw the board away.
+ */
+export function solveLogically(
+  puzzle: Grid,
+  variant: Variant = "classic",
+  maxTier: Grade = 7,
+): LogicalSolveResult {
   const s = initState(puzzle, variant);
   let grade: Grade = 1;
-  const moves = [0, 0, 0, 0, 0, 0];
+  const moves = [0, 0, 0, 0, 0, 0, 0, 0];
 
   const tiers: { tier: Grade; run: () => boolean }[] = [
     { tier: 1, run: () => placeNakedSingles(s) || placeHiddenSingles(s) },
@@ -1517,11 +1606,12 @@ export function solveLogically(puzzle: Grid, variant: Variant = "classic"): Logi
         applyMove(s, first(findBugPlusOneMove(s))) ||
         applyMove(s, first(findXYChainMove(s))),
     },
+    ...ADVANCED.map(({ tier, find }) => ({ tier, run: () => applyMove(s, first(find(s))) })),
   ];
 
   outer: while (s.board.some((v) => v === 0)) {
     for (const { tier, run } of tiers) {
-      if (run()) {
+      if (tier <= maxTier && run()) {
         if (tier > grade) grade = tier;
         moves[tier]!++;
         continue outer;
@@ -1560,7 +1650,7 @@ interface DifficultyTarget {
   attempts?: number; // digs to try before falling back (default 60)
 }
 
-// All targets are SOLVED tiers (1..5) — STUCK is never acceptable, so every
+// All targets are SOLVED tiers (1..7) — STUCK is never acceptable, so every
 // generated board is fully solvable by logic alone. Random digging yields
 // mostly easy boards even at high clue counts, so harder tiers rely on the
 // retry loop keeping the closest-to-ideal solved board.
@@ -1575,6 +1665,8 @@ const DIFFICULTY_TARGETS: Record<string, DifficultyTarget> = {
   hard: { removeTarget: 56, min: 3, max: 4, ideal: 4, hard: [1, 2], attempts: 120 },
   expert: { removeTarget: 58, min: 4, max: 4, ideal: 4, hard: [3, 99], attempts: 150 },
   master: { removeTarget: 60, min: 5, max: 5, ideal: 5, hard: [5, 99], attempts: 300 },
+  extreme: { removeTarget: 60, min: 6, max: 6, ideal: 6, hard: [5, 99], attempts: 300 },
+  nightmare: { removeTarget: 60, min: 7, max: 7, ideal: 7, hard: [5, 99], attempts: 600 },
 };
 // X-Sudoku: the diagonals give more away, so the same tiers come from different digs, and it
 // grades differently: tier 3 almost never decides a board (Hard is mostly tier 4) and STUCK is
@@ -1587,6 +1679,8 @@ const X_TARGETS: Record<string, DifficultyTarget> = {
   hard: { removeTarget: 56, min: 3, max: 4, ideal: 4, hard: [1, 2], attempts: 120 },
   expert: { removeTarget: 58, min: 4, max: 4, ideal: 4, hard: [3, 99], attempts: 150 },
   master: { removeTarget: 58, min: 5, max: 5, ideal: 5, hard: [5, 99], attempts: 300 },
+  extreme: { removeTarget: 58, min: 6, max: 6, ideal: 6, hard: [5, 99], attempts: 300 },
+  nightmare: { removeTarget: 58, min: 7, max: 7, ideal: 7, hard: [5, 99], attempts: 600 },
 };
 
 // The last cells always go quickly and few are left to choose from: not what makes a board tight.
@@ -1638,8 +1732,8 @@ export function generateGradedPuzzle(
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const gp = generatePuzzle(removeTarget, rng, variant);
-    const { grade, moves } = solveLogically(gp.puzzle, variant);
-    const hard = moves[3]! + moves[4]! + moves[5]!;
+    const { grade, moves } = solveLogically(gp.puzzle, variant, Math.max(5, target.max) as Grade);
+    const hard = moves.slice(3).reduce((n, m) => n + m, 0);
     const open = target.open && grade === 1 ? tightestPoint(gp.puzzle, variant) : minOpen;
     const off = Math.max(minHard - hard, hard - maxHard, minOpen - open, open - maxOpen, 0);
     const graded: GradedPuzzle = { ...gp, puzzle: cloneGrid(gp.puzzle), grade };
@@ -1669,11 +1763,12 @@ export function generateGradedPuzzle(
 /**
  * Every technique the logical solver needs to finish `puzzle`, easiest-first
  * (so a technique appears only if the easier ones ran dry before it), or null
- * when logic alone can't solve the board.
+ * when logic alone can't solve the board, or not without a technique past `maxTier`.
  */
 export function techniquesRequired(
   puzzle: Grid,
   variant: Variant = "classic",
+  maxTier: Grade = 7,
 ): Set<TechniqueId> | null {
   const board = cloneGrid(puzzle);
   const elims: DigitAt[] = [];
@@ -1682,7 +1777,7 @@ export function techniquesRequired(
   for (let step = 0; step < 600; step++) {
     if (board.every((row) => row.every((v) => v !== 0))) return used;
     const move = nextHint(board, elims, variant);
-    if (!move) return null;
+    if (!move || move.tier > maxTier) return null;
     used.add(move.technique);
     if (move.placement) board[move.placement.r]![move.placement.c] = move.placement.num;
     else elims.push(...move.eliminations);
@@ -1718,7 +1813,22 @@ const SOLVER_RANK = {
   "simple-coloring": 22,
   "bug-plus-one": 23,
   "xy-chain": 24,
+  "unique-rectangle-2": 25,
+  "unique-rectangle-4": 26,
+  "hidden-rectangle": 27,
+  "x-chain": 28,
+  "finned-jellyfish": 29,
+  "wxyz-wing": 30,
+  "als-xz": 31,
+  "sue-de-coq": 32,
+  aic: 33,
+  "als-xy-wing": 34,
+  "cell-forcing": 35,
+  "unit-forcing": 36,
 } satisfies Record<TechniqueId, number>;
+
+/** Past tier 5: the techniques of advancedFinders.ts, for Extreme and Nightmare boards. */
+export const isAdvanced = (id: TechniqueId) => SOLVER_RANK[id] >= SOLVER_RANK["unique-rectangle-2"];
 
 /**
  * The distinct techniques `puzzle`'s givens need, hardest first, for the win screen. Singles are

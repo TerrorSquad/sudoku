@@ -4,7 +4,7 @@
 // result), so a step's words match what it draws. Pure; unit-tested in tests/explain.test.ts.
 
 import type { Variant } from "../types/sudoku";
-import type { CellRC, SolveMove } from "./sudokuGrader";
+import type { CellRC, DigitAt, SolveMove } from "./sudokuGrader";
 
 /** diag, anti: X-Sudoku's long diagonals (r = c, and r + c = 8). */
 type Kind = "row" | "col" | "box" | "diag" | "anti";
@@ -13,7 +13,7 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 export type HasMark = (r: number, c: number, n: number) => boolean;
 type Move = Pick<
   SolveMove,
-  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit"
+  "technique" | "triggers" | "eliminations" | "placement" | "digits" | "unit" | "chains" | "sets"
 >;
 
 export interface Sentence {
@@ -154,6 +154,8 @@ export function lineKind(move: Move): "row" | "col" | null {
       return finnedSides(move, 2)?.kind ?? null;
     case "finned-swordfish":
       return finnedSides(move, 3)?.kind ?? null;
+    case "finned-jellyfish":
+      return finnedSides(move, 4)?.kind ?? null;
     case "skyscraper":
       return t[0] && t[1] && t[0].r === t[1].r ? "row" : "col";
     case "empty-rectangle":
@@ -218,6 +220,14 @@ export function narrate(
   const removed = sorted(el.map((e) => e.num));
   const p = move.placement;
   const marks = (q: CellRC) => [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => has(q.r, q.c, n));
+
+  // Pencil marks by digit and cell; a chain's, true and ruled out in turn.
+  const mark = (m: DigitAt) => t("explain.mark", { d: digit(m.num), cell: cell(m) });
+  const marksList = (ms: DigitAt[]) => wordList(ms.map(mark), t, "and", "; ");
+  const path = (ms: DigitAt[], on: boolean) =>
+    ms
+      .map((m, i) => ((i % 2 === 0) === on ? mark(m) : t("explain.notMark", { mark: mark(m) })))
+      .join("; ");
 
   switch (move.technique) {
     case "naked-single":
@@ -303,9 +313,10 @@ export function narrate(
       break;
     }
     case "finned-x-wing":
-    case "finned-swordfish": {
-      const small = move.technique === "finned-x-wing";
-      const f = finnedSides(move, small ? 2 : 3);
+    case "finned-swordfish":
+    case "finned-jellyfish": {
+      const plain = move.technique.slice("finned-".length);
+      const f = finnedSides(move, { "x-wing": 2, swordfish: 3, jellyfish: 4 }[plain]!);
       if (!f) break;
       const lines = {
         base: wordList(
@@ -318,7 +329,7 @@ export function narrate(
         ),
         b: f.box + 1,
         d: D,
-        fish: t(`hint.move.${small ? "x-wing" : "swordfish"}.name`),
+        fish: t(`hint.move.${plain}.name`),
       };
       say("cells", `finned.${f.kind}`, { ...lines, fins: cells(f.fins) });
       // Sashimi: a base line with one spot besides the fin has a corner missing, so without the fin
@@ -474,6 +485,94 @@ export function narrate(
       });
       say("result", "chain.result", { z: D });
       seesBoth(d);
+      break;
+    }
+    case "unique-rectangle-2":
+    case "unique-rectangle-4":
+    case "hidden-rectangle": {
+      const [c1, c2, c3, c4] = tr;
+      const v = removed[0];
+      if (!c1 || !c2 || !c3 || !c4 || !v) break;
+      const [xn, yn] = move.digits as [number, number];
+      const [x, y] = [digit(xn), digit(yn)];
+      const u = digit(v === xn ? yn : xn);
+      if (move.technique === "hidden-rectangle") {
+        say("cells", "hr.cells", { p: cell(c1), cells: cells([c2, c3, c4]), x, y });
+        sayAnswer("hr.link", { far: cell(c3), u });
+        say("links", "hr.swap", { u, v: digit(v), x, y });
+        say("result", "ur.result", { odd: cell(c3), digits: digit(v) });
+        break;
+      }
+      say("cells", "ur.cells", { cells: cells([c1, c2]), x, y });
+      if (move.technique === "unique-rectangle-2") {
+        say("cells", "ur2.extra", { cells: cells([c3, c4]), digits: digits([xn, yn, v]) });
+        say("links", "ur2.link", { x, y, z: digit(v) });
+        seesBoth(v);
+      } else {
+        const k =
+          (["row", "col", "box"] as Kind[]).find(
+            (kind) =>
+              sharedUnit([c3, c4], [kind]) &&
+              spotsIn(has, kind, c3, v === xn ? yn : xn).length === 2,
+          ) ?? "box";
+        two(k, c3, c4, v === xn ? yn : xn);
+        say("links", "ur4.link", { cells: cells([c3, c4]), u, v: digit(v), x, y });
+        say("result", "ur4.result", { v: digit(v), cells: cells(elCells) });
+      }
+      break;
+    }
+    case "x-chain":
+    case "aic": {
+      const chain = move.chains?.[0];
+      if (!chain) break;
+      say("cells", "aic.cells", { a: mark(chain[0]!), b: mark(chain.at(-1)!) });
+      say("links", "aic.link", { a: mark(chain[0]!), path: path(chain.slice(1), true) });
+      say("result", "aic.result", { marks: marksList(el) });
+      break;
+    }
+    case "cell-forcing":
+    case "unit-forcing": {
+      const chains = move.chains ?? [];
+      const starts = chains.map((c) => c[0]!);
+      if (move.technique === "cell-forcing")
+        say("cells", "forcing.cell", { p: cell(starts[0]!), digits: digits(move.digits, "or") });
+      else say("cells", "forcing.unit", { d: D, cells: wordList(starts.map(cell), t, "or", "; ") });
+      for (const c of chains)
+        sayAnswer("forcing.link", { a: mark(c[0]!), path: path(c.slice(1), false) });
+      say("result", "forcing.result", { marks: marksList(el) });
+      break;
+    }
+    case "wxyz-wing":
+    case "als-xz":
+    case "als-xy-wing": {
+      const sets = move.sets ?? [];
+      for (const s of sets)
+        say("cells", s.length === 1 ? "als.one" : "als.many", {
+          n: s.length,
+          cells: cells(s),
+          digits: digits(sorted(s.flatMap(marks))),
+        });
+      const [, x, y] = move.digits.map(digit);
+      if (sets.length === 3) say("links", "als.wing", { x, y, z: D });
+      else say("links", "als.link", { x, z: D });
+      say("result", "als.result", { z: D, cells: cells(elCells) });
+      break;
+    }
+    case "sue-de-coq": {
+      const [mid, line, inBox] = move.sets ?? [];
+      if (!mid || !line || !inBox) break;
+      const k = sharedUnit([...mid, ...line], ["row", "col"]) ?? "row";
+      const held = (s: CellRC[]) => digits(sorted(s.flatMap(marks)));
+      say("cells", `sdc.mid.${k}`, {
+        b: boxNo(mid[0]!),
+        n: unitNo(k, mid[0]!),
+        cells: cells(mid),
+        digits: held(mid),
+      });
+      say("cells", `sdc.line.${k}`, { cells: cells(line), digits: held(line) });
+      say("cells", "sdc.box", { cells: cells(inBox), digits: held(inBox) });
+      say("links", "sdc.link", { n: mid.length + line.length + inBox.length });
+      say("result", "sdc.result", { marks: marksList(el) });
       break;
     }
     case "bug-plus-one":
