@@ -53,7 +53,7 @@ export interface Achievement {
 /** An Advanced or Expert Spot it round at or under this many seconds earns Eagle eye. */
 const EAGLE_EYE_SECONDS = 240;
 
-const HARD_PLUS = new Set(["hard", "expert", "master"]);
+const HARD_PLUS = new Set(["hard", "expert", "master", "extreme", "nightmare"]);
 
 // Order is display order in the trophy case.
 export const ACHIEVEMENTS: Achievement[] = [
@@ -76,6 +76,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   },
   { id: "expert-win", tier: "rare", check: (s) => s.difficulty === "expert" },
   { id: "master-win", tier: "epic", check: (s) => s.difficulty === "master" },
+  { id: "extreme-win", tier: "epic", check: (s) => s.difficulty === "extreme" },
+  { id: "nightmare-win", tier: "epic", check: (s) => s.difficulty === "nightmare" },
   { id: "daily-first", tier: "common", check: (s) => s.isDaily },
   { id: "streak-3", tier: "common", check: (s) => s.isDaily && s.dailyStreak >= 3 },
   { id: "streak-7", tier: "rare", check: (s) => s.isDaily && s.dailyStreak >= 7 },
@@ -94,7 +96,9 @@ export const ACHIEVEMENTS: Achievement[] = [
     id: "eagle-eye",
     tier: "rare",
     academy: (a) =>
-      ["Advanced", "Expert"].some((tier) => (a.spotBest[tier] ?? Infinity) <= EAGLE_EYE_SECONDS),
+      ["Advanced", "Expert", "Extreme", "Nightmare"].some(
+        (tier) => (a.spotBest[tier] ?? Infinity) <= EAGLE_EYE_SECONDS,
+      ),
   },
 ];
 

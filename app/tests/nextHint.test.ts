@@ -9,7 +9,13 @@ import {
   getGridCandidates,
   solveBoard,
 } from "../utils/sudokuCore";
-import { nextHint, solveLogically, type SolveMove, type TechniqueId } from "../utils/sudokuGrader";
+import {
+  isAdvanced,
+  nextHint,
+  solveLogically,
+  type SolveMove,
+  type TechniqueId,
+} from "../utils/sudokuGrader";
 
 // Apply a move to a board the way the engine will, returning a fresh board.
 function applyPlacement(board: Grid, move: SolveMove): Grid {
@@ -53,7 +59,8 @@ describe("nextHint — soundness", () => {
       "finned-swordfish",
     ])
       expect(seen).toContain(t);
-  });
+    // ~8 s alone (the advanced finders run where the others are stuck): room for a busy machine.
+  }, 60_000);
 
   // Replays the hint chain over a dug board, handing each move of `technique` to `check`.
   function eachMove(
@@ -67,7 +74,7 @@ describe("nextHint — soundness", () => {
     const elims: { r: number; c: number; num: number }[] = [];
     for (let step = 0; step < 600; step++) {
       const move = nextHint(board, elims);
-      if (!move) break;
+      if (!move || isAdvanced(move.technique)) break; // slow, and not what these look for
       if (move.technique === technique) check(move, solved);
       if (move.placement) board[move.placement.r]![move.placement.c] = move.placement.num;
       else elims.push(...move.eliminations);
@@ -103,8 +110,8 @@ describe("nextHint — soundness", () => {
       });
     // 27 over these seeds: a sharp drop means detection regressed.
     expect(count).toBeGreaterThan(20);
-    // ~5 s alone: room for a busy machine.
-  }, 20_000);
+    // ~10 s alone: room for a busy machine.
+  }, 60_000);
 
   it("finds the shortest XY-Chain: four cells from 1 to 1, each end in line with both removals", () => {
     const found: SolveMove[] = [];
@@ -136,7 +143,7 @@ describe("nextHint — soundness", () => {
       });
     // 82 over these seeds: a sharp drop means detection regressed.
     expect(count).toBeGreaterThan(60);
-  }, 20_000);
+  }, 60_000);
 
   it("finds a Finned Swordfish: 5 in rows 2, 4 and 7, with a fin in box 9", () => {
     const found: SolveMove[] = [];
@@ -168,7 +175,7 @@ describe("nextHint — soundness", () => {
       });
     // 28 over these seeds: a sharp drop means detection regressed.
     expect(count).toBeGreaterThan(20);
-  }, 20_000);
+  }, 60_000);
 
   it("a placement is always the value that actually solves the cell", () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {

@@ -91,6 +91,18 @@ const TILES: {
     hoverClass: "hover:border-fuchsia-500/40 hover:bg-fuchsia-50 dark:hover:bg-fuchsia-950/20",
     groupHoverText: "group-hover:text-fuchsia-700 dark:group-hover:text-fuchsia-300",
   },
+  {
+    key: "extreme",
+    bar: "bg-orange-600",
+    hoverClass: "hover:border-orange-500/40 hover:bg-orange-50 dark:hover:bg-orange-950/20",
+    groupHoverText: "group-hover:text-orange-700 dark:group-hover:text-orange-300",
+  },
+  {
+    key: "nightmare",
+    bar: "bg-indigo-600",
+    hoverClass: "hover:border-indigo-500/40 hover:bg-indigo-50 dark:hover:bg-indigo-950/20",
+    groupHoverText: "group-hover:text-indigo-700 dark:group-hover:text-indigo-300",
+  },
 ];
 
 function pick(d: Difficulty) {
@@ -161,10 +173,10 @@ function pick(d: Difficulty) {
           class="tile group p-5 text-left"
         >
           <span class="mb-2 flex h-5 items-center justify-between">
-            <!-- Six pips, filled up to this level: one consistent difficulty scale. -->
+            <!-- One pip a level, filled up to this level: one consistent difficulty scale. -->
             <span class="flex gap-0.5" aria-hidden="true">
               <span
-                v-for="n in 6"
+                v-for="n in LADDER.length"
                 :key="n"
                 :class="n <= LADDER.indexOf(d.key) + 1 ? d.bar : 'bg-zinc-300 dark:bg-zinc-700'"
                 class="h-3 w-1.5 rounded-full"

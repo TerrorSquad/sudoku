@@ -11,7 +11,7 @@ import type { TechniqueId } from "./sudokuGrader";
 
 import { ACADEMY_EXAMPLES } from "./academyExamples";
 import { generatePuzzle } from "./sudokuCore";
-import { techniquesRequired } from "./sudokuGrader";
+import { isAdvanced, techniquesRequired } from "./sudokuGrader";
 
 interface PracticePuzzle {
   board: Grid;
@@ -26,11 +26,14 @@ const REMOVE_TARGETS = [52, 56, 58, 60, 62];
 export async function generatePracticePuzzle(
   technique: TechniqueId,
   rng: Rng = Math.random,
-  { maxAttempts = 600, yieldEvery = 40 } = {},
+  // An advanced dig is some 25 ms, so 150 keep the wait under about 5 s.
+  { maxAttempts = isAdvanced(technique) ? 150 : 600, yieldEvery = 40 } = {},
 ): Promise<PracticePuzzle> {
   for (let i = 0; i < maxAttempts; i++) {
     const { puzzle } = generatePuzzle(REMOVE_TARGETS[i % REMOVE_TARGETS.length]!, rng);
-    if (techniquesRequired(puzzle)?.has(technique)) return { board: puzzle, kind: "puzzle" };
+    // Practising a pair mustn't take a forcing chain to finish.
+    const needs = techniquesRequired(puzzle, "classic", isAdvanced(technique) ? 7 : 5);
+    if (needs?.has(technique)) return { board: puzzle, kind: "puzzle" };
     // Let the UI paint ("Generating…") during the longer searches.
     // Sequential on purpose: yielding between batches is the point.
     // oxlint-disable-next-line eslint/no-await-in-loop

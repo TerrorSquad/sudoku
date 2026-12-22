@@ -208,8 +208,8 @@ export interface Win {
 
 /**
  * The scores a win posts: the week's puzzle on its week's board, a Daily on its level's Daily
- * board, anything else on its difficulty's. Other custom puzzles (and anything outside the six
- * difficulties) post nothing.
+ * board, anything else on its difficulty's. Other custom puzzles (and anything off the
+ * ladder) post nothing.
  */
 export function scoresFor(win: Win): { board: Board; score: number }[] {
   if (win.seconds <= 0) return [];

@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import en from "../../i18n/locales/en.json";
 import rs from "../../i18n/locales/rs.json";
 import { migrateTechniqueStats } from "../composables/useTechniqueStats";
+import { isAdvanced, type TechniqueId } from "../utils/sudokuGrader";
 
 describe("migrateTechniqueStats", () => {
   it("re-keys titles from both languages by technique id, summing them", () => {
@@ -71,7 +72,10 @@ describe("migrateTechniqueStats", () => {
 
   it("maps every technique title either locale shows", () => {
     for (const locale of [en, rs] as Record<string, string>[]) {
-      const titles = Object.entries(locale).filter(([k]) => /^hint\.move\.[a-z-]+\.name$/.test(k));
+      const titles = Object.entries(locale)
+        .filter(([k]) => /^hint\.move\.[a-z-]+\.name$/.test(k))
+        // Those added since were only ever counted by id.
+        .filter(([k]) => !isAdvanced(k.split(".")[2] as TechniqueId));
       expect(titles.length).toBeGreaterThan(0);
       for (const [key, title] of titles) {
         const id = key.split(".")[2]!;

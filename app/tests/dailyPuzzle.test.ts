@@ -41,9 +41,18 @@ describe("daily puzzle", () => {
   });
 
   it("every level has its own Daily, stable per date", () => {
-    const levels = ["beginner", "easy", "medium", "hard", "expert", "master"] as const;
+    const levels = [
+      "beginner",
+      "easy",
+      "medium",
+      "hard",
+      "expert",
+      "master",
+      "extreme",
+      "nightmare",
+    ] as const;
     const boards = levels.map((l) => generateDailyBoard("2026-06-11", l).flat().join(""));
-    expect(new Set(boards).size).toBe(6);
+    expect(new Set(boards).size).toBe(8);
     expect(boards[2]).toBe(generateDailyBoard("2026-06-11").flat().join(""));
     expect(generateDailyBoard("2026-06-11", "hard")).toEqual(
       generateDailyBoard("2026-06-11", "hard"),
@@ -60,9 +69,11 @@ describe("daily puzzle", () => {
         "beginner": "100654708007010450480002130000000020300825640706400000098043071240506089503901260",
         "easy": "804000002010049600000082710060000280300205900000000005009508007700400000420090863",
         "expert": "000000000005902700406305000830059000050083200004000000000000010600094070001007900",
+        "extreme": "001950000000400000800002610005010000020600031090800000080000963000000708060080020",
         "hard": "870003490006000100050000700080005900700000000065102000030040800400507600600000003",
         "master": "470000090050010040000020000500009070013004080000050600000000700091030000000508009",
         "medium": "000618500000059048805427000009501487700000001000000002452000000107802030030000000",
+        "nightmare": "406000002097000000000890000000001700032060004000000000700520010008740300003000500",
       }
     `);
   });

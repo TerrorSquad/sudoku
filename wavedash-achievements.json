@@ -71,6 +71,20 @@
       "stat_requirement": null
     },
     {
+      "identifier": "EXTREME_WIN",
+      "display_name": "Off the Chart",
+      "description": "Win an Extreme puzzle.",
+      "secret": false,
+      "stat_requirement": null
+    },
+    {
+      "identifier": "NIGHTMARE_WIN",
+      "display_name": "Wide Awake",
+      "description": "Win a Nightmare puzzle.",
+      "secret": false,
+      "stat_requirement": null
+    },
+    {
       "identifier": "DAILY_FIRST",
       "display_name": "Daily Habit",
       "description": "Complete a Daily Challenge.",
@@ -171,7 +185,7 @@
     {
       "identifier": "EAGLE_EYE",
       "display_name": "Eagle eye",
-      "description": "Finish an Advanced or Expert Spot it round in 4 minutes or less.",
+      "description": "Finish a Spot it round at Advanced or above in 4 minutes or less.",
       "secret": false,
       "stat_requirement": null
     }

@@ -6,7 +6,14 @@ import type { TechniqueId } from "./sudokuGrader";
 
 import { ACADEMY_TECHNIQUES, type Tier } from "./progression";
 
-export const SPOT_TIERS: Tier[] = ["Basic", "Intermediate", "Advanced", "Expert"];
+export const SPOT_TIERS: Tier[] = [
+  "Basic",
+  "Intermediate",
+  "Advanced",
+  "Expert",
+  "Extreme",
+  "Nightmare",
+];
 export const ROUND_SIZE = 10;
 /** Seconds added for a wrong tap, and for skipping a position (which shows the answer). */
 export const MISS_PENALTY = 5;

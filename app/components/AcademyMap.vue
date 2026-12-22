@@ -68,8 +68,11 @@ const mapEdges = Object.entries(BUILDS_ON).flatMap(([id, pre]) =>
         </p>
       </div>
       <div
-        class="relative grid flex-1 grid-rows-4"
-        :style="{ gridTemplateColumns: `repeat(${MAP_COLS}, minmax(0, 1fr))` }"
+        class="relative grid flex-1"
+        :style="{
+          gridTemplateColumns: `repeat(${MAP_COLS}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${tiers.length}, minmax(0, 1fr))`,
+        }"
       >
         <svg
           class="pointer-events-none absolute inset-0 h-full w-full"

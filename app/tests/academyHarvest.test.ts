@@ -23,7 +23,30 @@ const WANTED: TechniqueId[] = [
   "empty-rectangle",
   "xy-chain",
   "finned-swordfish",
+  "unique-rectangle-2",
+  "unique-rectangle-4",
+  "hidden-rectangle",
+  "x-chain",
+  "finned-jellyfish",
+  "wxyz-wing",
+  "als-xz",
+  "sue-de-coq",
+  "aic",
+  "als-xy-wing",
+  "cell-forcing",
+  "unit-forcing",
 ];
+
+/** Most cells an example of a chain or set may have, to be easy to follow. */
+const SHORT: Partial<Record<TechniqueId, number>> = {
+  "xy-chain": 4,
+  "x-chain": 6,
+  aic: 6,
+  "als-xz": 6,
+  "als-xy-wing": 9,
+  "cell-forcing": 9,
+  "unit-forcing": 9,
+};
 
 function harvest(technique: TechniqueId): AcademyExample | null {
   for (let seed = 1; seed <= 2000; seed++) {
@@ -32,8 +55,8 @@ function harvest(technique: TechniqueId): AcademyExample | null {
     for (let step = 0; step < 600; step++) {
       const move = nextHint(board, elims);
       if (!move) break;
-      // A long XY-Chain is hard to follow as a first example: take a four-cell one.
-      if (move.technique === technique && (technique !== "xy-chain" || move.triggers.length <= 4)) {
+      const short = SHORT[technique] ?? 81;
+      if (move.technique === technique && move.triggers.length <= short) {
         // Pencil marks, as the solver sees them, for every cell in a row, column or box of the
         // pattern or the cells it clears or fills: what the explanation counts there is all true.
         const target = move.placement ? [{ r: move.placement.r, c: move.placement.c }] : [];
@@ -69,6 +92,7 @@ function harvest(technique: TechniqueId): AcademyExample | null {
           elimination: cells(move.eliminations),
           digits: move.digits,
           placement: move.placement ?? null,
+          ...(move.tier > 5 && { move }),
         };
       }
       if (move.placement) board[move.placement.r]![move.placement.c] = move.placement.num;
@@ -101,7 +125,7 @@ describe.skipIf(!process.env.HARVEST)("academy harvest", () => {
 // technique is the next logical move. Candidates are derived from the actual
 // board state, so every pencil mark shown is genuinely valid. Do not hand-edit;
 // run \`HARVEST=1 pnpm test academyHarvest\` to add examples for new techniques.
-import type { TechniqueId } from "./sudokuGrader";
+import type { SolveMove, TechniqueId } from "./sudokuGrader";
 
 export interface AcademyExample {
   board: number[][];
@@ -111,6 +135,8 @@ export interface AcademyExample {
   elimination: { r: number; c: number }[];
   digits: number[];
   placement: { r: number; c: number; num: number } | null;
+  /** The whole move, for a technique that carries its proof (its chains or cell groups). */
+  move?: SolveMove;
 }
 
 export const ACADEMY_EXAMPLES: Partial<Record<TechniqueId, AcademyExample>> = `;

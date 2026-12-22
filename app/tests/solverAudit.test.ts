@@ -15,7 +15,7 @@ import {
 // Plays generated games hint by hint and checks every move the solver sees on the way: that it is
 // true (against the solution) and possible (on marks still there), and that none is missing, against
 // a second search written here from each technique's definition, as plainly as possible and sharing
-// no code with the finders. `AUDIT_GAMES=2000 pnpm test solverAudit` for a long run.
+// no code with the finders. The techniques past tier 5 have their proof checked instead. `AUDIT_GAMES=2000 pnpm test solverAudit` for a long run.
 // Seeds 2, 11 and 27 each held a move the finders once missed (a colouring trap on another chain's
 // cell, an XY-Chain, a Unique Rectangle whose fourth corner has two marks).
 const LONG = Number(process.env.AUDIT_GAMES ?? 0);
@@ -301,6 +301,184 @@ function bruteForce(marks: number[][], variant: Variant): Found {
   return found;
 }
 
+/**
+ * The techniques past tier 5 aren't searched for again: their proof is checked instead, from the
+ * marks alone. Returns what's wrong with it, or null.
+ */
+const PROVEN = new Set<TechniqueId>([
+  "unique-rectangle-2",
+  "unique-rectangle-4",
+  "hidden-rectangle",
+  "x-chain",
+  "finned-jellyfish",
+  "wxyz-wing",
+  "als-xz",
+  "sue-de-coq",
+  "aic",
+  "als-xy-wing",
+  "cell-forcing",
+  "unit-forcing",
+]);
+function flaw(m: SolveMove, marks: number[][], variant: Variant): string | null {
+  const units = [row, col, box].flatMap((f) => NINE.map((u) => CELLS.filter((i) => f(i) === u)));
+  if (variant === "x")
+    units.push(
+      CELLS.filter((i) => row(i) === col(i)),
+      CELLS.filter((i) => row(i) + col(i) === 8),
+    );
+  const sees = (a: number, b: number) =>
+    a !== b && units.some((u) => u.includes(a) && u.includes(b));
+  const spots = (u: number[], d: number) => u.filter((i) => marks[i]!.includes(d));
+  type M = { i: number; d: number };
+  const at = (e: DigitAt): M => ({ i: e.r * 9 + e.c, d: e.num });
+  const weak = (a: M, b: M) => (a.i === b.i ? a.d !== b.d : a.d === b.d && sees(a.i, b.i));
+  const strong = (a: M, b: M) =>
+    a.i === b.i
+      ? a.d !== b.d && marks[a.i]!.length === 2
+      : a.d === b.d &&
+        units.some((u) => u.includes(a.i) && u.includes(b.i) && spots(u, a.d).length === 2);
+  const linked = (c: M[], strongFirst: boolean) =>
+    c.every((x, k) => !k || ((k % 2 === 1) === strongFirst ? strong : weak)(c[k - 1]!, x));
+  const gone = m.eliminations.map(at);
+  const chains = (m.chains ?? []).map((c) => c.map(at));
+  const sets = (m.sets ?? []).map((s) => s.map((p) => p.r * 9 + p.c));
+  const digits = (s: number[]) => [...new Set(s.flatMap((i) => marks[i]!))];
+  const together = (s: number[]) => units.some((u) => s.every((i) => u.includes(i)));
+
+  switch (m.technique) {
+    case "x-chain":
+    case "aic": {
+      const c = chains[0]!;
+      if (c.length % 2 || !linked(c, true)) return "a broken link";
+      if (m.technique === "x-chain" && new Set(c.map((x) => x.d)).size > 1) return "two digits";
+      return gone.every((e) => weak(e, c[0]!) && weak(e, c.at(-1)!)) ? null : "misses an end";
+    }
+    case "cell-forcing":
+    case "unit-forcing": {
+      const starts = chains.map((c) => c[0]!);
+      const all =
+        m.technique === "cell-forcing"
+          ? starts.every((x) => x.i === starts[0]!.i) &&
+            starts.length === marks[starts[0]!.i]!.length
+          : starts.every((x) => x.d === starts[0]!.d) &&
+            units.some(
+              (u) =>
+                spots(u, starts[0]!.d).length === starts.length &&
+                starts.every((x) => u.includes(x.i)),
+            );
+      if (!all || new Set(starts.map((x) => `${x.i} ${x.d}`)).size !== starts.length)
+        return "a case left out";
+      return chains.every(
+        (c) =>
+          c.length % 2 === 0 &&
+          linked(c, false) &&
+          c.at(-1)!.i === gone[0]!.i &&
+          c.at(-1)!.d === gone[0]!.d,
+      )
+        ? null
+        : "a broken chain";
+    }
+    case "wxyz-wing":
+    case "als-xz":
+    case "als-xy-wing": {
+      const cells = sets.flat();
+      if (new Set(cells).size !== cells.length) return "overlapping sets";
+      if (!sets.every((s) => together(s) && digits(s).length === s.length + 1)) return "not an ALS";
+      const [z, x, y] = m.digits as [number, number, number];
+      const [a, b, mid] = sets as [number[], number[], number[]];
+      const notBoth = (p: number[], q: number[], d: number) =>
+        spots(p, d).length > 0 &&
+        spots(q, d).length > 0 &&
+        spots(p, d).every((i) => spots(q, d).every((j) => sees(i, j)));
+      if (mid ? x === y || !notBoth(a, mid, x) || !notBoth(b, mid, y) : !notBoth(a, b, x))
+        return "the shared digit fits in both";
+      if (z === x || z === y || !spots(a, z).length || !spots(b, z).length) return "no z";
+      if (m.technique === "wxyz-wing" && (cells.length !== 4 || digits(cells).length !== 4))
+        return "not four cells of four digits";
+      return gone.every(
+        (e) =>
+          e.d === z &&
+          !cells.includes(e.i) &&
+          [...spots(a, z), ...spots(b, z)].every((i) => sees(i, e.i)),
+      )
+        ? null
+        : "a removal misses a z";
+    }
+    case "sue-de-coq": {
+      const cells = sets.flat();
+      if (digits(cells).length !== cells.length) return "not locked";
+      // No digit fits twice, so each goes once, and a cell that sees all its spots loses it.
+      for (const d of digits(cells))
+        if (spots(cells, d).some((i) => spots(cells, d).some((j) => i !== j && !sees(i, j))))
+          return "a digit fits twice";
+      return gone.every((e) => !cells.includes(e.i) && spots(cells, e.d).every((i) => sees(i, e.i)))
+        ? null
+        : "a removal misses a spot";
+    }
+    case "finned-jellyfish": {
+      const d = m.digits[0]!;
+      const body = m.triggers.map((p) => p.r * 9 + p.c);
+      return [
+        [row, col],
+        [col, row],
+      ].some(([base, across]) => {
+        const lines = [...new Set(body.map(base!))];
+        if (lines.length !== 4) return false;
+        const all = CELLS.filter((i) => lines.includes(base!(i)) && marks[i]!.includes(d));
+        if (all.length !== body.length) return false;
+        return choose([...new Set(body.map(across!))], 4).some((cover) => {
+          const fins = body.filter((i) => !cover.includes(across!(i)));
+          return gone.every(
+            (e) =>
+              e.d === d &&
+              cover.includes(across!(e.i)) &&
+              !lines.includes(base!(e.i)) &&
+              fins.every((f) => box(f) === box(e.i)),
+          );
+        });
+      })
+        ? null
+        : "not a finned fish";
+    }
+    default: {
+      // The rectangles: fill the four corners every way the marks and units allow. Each way that
+      // uses a removed mark, or (type 2) no extra digit, leaves only the pair in all four.
+      if (variant === "x") return "a rectangle in X-Sudoku";
+      const q = m.triggers.map((p) => p.r * 9 + p.c);
+      if (new Set(q).size !== 4 || new Set(q.map(row)).size !== 2 || new Set(q.map(col)).size !== 2)
+        return "not a rectangle";
+      if (new Set(q.map(box)).size !== 2) return "not in two boxes";
+      const [x, y] = m.digits as [number, number];
+      const deadly = (v: number[]) => v.every((d) => d === x || d === y);
+      const fits = (v: number[]) =>
+        q.every((a, j) => q.every((b, k) => j === k || !sees(a, b) || v[j] !== v[k])) &&
+        // A digit whose only spots in a unit are corners is on one of them.
+        [x, y].every((d) =>
+          units.every((u) => {
+            const s = spots(u, d);
+            return (
+              !s.length || !s.every((i) => q.includes(i)) || s.some((i) => v[q.indexOf(i)] === d)
+            );
+          }),
+        );
+      const ways = q
+        .reduce<number[][]>((out, i) => out.flatMap((v) => marks[i]!.map((d) => [...v, d])), [[]])
+        .filter(fits);
+      if (m.technique === "unique-rectangle-2")
+        return gone.every((e) =>
+          ways.every(
+            (v) => deadly(v) || v.some((d, k) => d === e.d && (q[k] === e.i || sees(q[k]!, e.i))),
+          ),
+        )
+          ? null
+          : "the extra digit isn't needed";
+      return gone.every((e) => ways.every((v) => v[q.indexOf(e.i)] !== e.d || deadly(v)))
+        ? null
+        : "a way without the swap";
+    }
+  }
+}
+
 const changesOf = (m: SolveMove) =>
   (m.placement ? [m.placement] : m.eliminations)
     .map((e) => mark(e.r * 9 + e.c, e.num))
@@ -336,6 +514,8 @@ function audit(seed: number, variant: Variant, seen: Map<TechniqueId, number>) {
       seen.set(m.technique, (seen.get(m.technique) ?? 0) + 1);
       if (!found.has(m.technique)) found.set(m.technique, new Set());
       found.get(m.technique)!.add(changesOf(m));
+      const wrong = PROVEN.has(m.technique) && flaw(m, marks, variant);
+      if (wrong) say(`${m.technique}: ${wrong}`);
       const p = m.placement;
       if (p && solution[p.r]![p.c] !== p.num) say(`${m.technique} places a wrong digit`);
       for (const e of p ? [p] : m.eliminations) {
@@ -345,6 +525,7 @@ function audit(seed: number, variant: Variant, seen: Map<TechniqueId, number>) {
     }
     const truth = bruteForce(marks, variant);
     for (const id of new Set([...found.keys(), ...truth.keys()])) {
+      if (PROVEN.has(id)) continue;
       const got = found.get(id) ?? new Set<string>();
       const real = truth.get(id) ?? new Set<string>();
       for (const x of real) if (!got.has(x)) say(`${id} missed: ${x}`);
@@ -374,6 +555,6 @@ describe("every hint is possible, and none is missing", () => {
       expect(problems.slice(0, 20)).toEqual([]);
       expect(seen.size).toBeGreaterThan(15); // it did look at more than singles
     },
-    Math.max(60_000, SEEDS.length * 2_000),
+    Math.max(60_000, SEEDS.length * 6_000),
   );
 });

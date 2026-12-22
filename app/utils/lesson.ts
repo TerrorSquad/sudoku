@@ -30,7 +30,10 @@ import {
   type Rng,
 } from "./sudokuCore";
 import {
+  allMoves,
+  isAdvanced,
   nextHint,
+  notesEliminations,
   patternCells,
   unitNumber,
   type BoardUnit,
@@ -188,6 +191,7 @@ export function lessonFromExample(technique: TechniqueId): Lesson | null {
     const [r, c] = key.split("-").map(Number) as [number, number];
     return cands[r]![c]!.filter((n) => !kept.includes(n)).map((num) => ({ r, c, num }));
   });
+  if (ex.move) return lessonAt(ex.board, elims, ex.move);
   const replayed = nextHint(ex.board, elims);
   if (replayed?.technique === technique) return lessonAt(ex.board, elims, replayed);
   // The example only notes the pattern's cells, so elsewhere the solver may see something simpler
@@ -219,7 +223,9 @@ export async function generateLesson(
   rng: Rng = Math.random,
   level?: Level,
 ): Promise<Lesson> {
-  const p = await generatePracticePuzzle(technique, rng);
+  // A rare advanced one takes many seconds to find: straight to a shuffle of its example.
+  const search = !(isAdvanced(technique) && RARE_IN_PUZZLES.has(technique));
+  const p = await generatePracticePuzzle(technique, rng, search ? {} : { maxAttempts: 0 });
   const lesson =
     (p.kind === "puzzle" ? lessonFromPuzzle(p.board, technique) : null) ??
     lessonFromExample(technique);
@@ -251,6 +257,7 @@ const ALONG = new Set<TechniqueId>([
   "jellyfish",
   "finned-x-wing",
   "finned-swordfish",
+  "finned-jellyfish",
   "skyscraper",
   "empty-rectangle",
 ]);
@@ -347,6 +354,8 @@ export function shuffleLesson(L: Lesson, rng: Rng = Math.random, turn?: boolean)
       triggers: m.triggers.map(cell),
       digits: m.digits.map((d) => sigma[d]!),
       unit: m.unit && kind(m.unit),
+      chains: m.chains?.map((chain) => chain.map(at)),
+      sets: m.sets?.map((cells) => cells.map(cell)),
     },
   };
 }
@@ -361,7 +370,28 @@ export interface Instance {
   move: SolveMove;
 }
 
+// A search takes tens of milliseconds and every tap asks: once per lesson.
+const advancedOf = new WeakMap<Lesson, Instance[]>();
+/** The other ones of an advanced lesson's technique: the solver's own list. */
+function otherAdvanced(L: Lesson): Instance[] {
+  if (!isAdvanced(L.technique)) return [];
+  const known = advancedOf.get(L);
+  if (known) return known;
+  const found = allMoves(L.board, notesEliminations(L.board, notesGrid(L)))
+    .filter((m) => m.technique === L.technique)
+    .map((move) => ({ pattern: patternCells(move), eliminations: move.eliminations, move }));
+  advancedOf.set(L, found);
+  return found;
+}
+const sameDigits = (a: number[], b: number[]) =>
+  a.length === b.length && a.every((d) => b.includes(d));
+
 const FISH_SIZE: Partial<Record<TechniqueId, number>> = { "x-wing": 2, swordfish: 3, jellyfish: 4 };
+const FINNED_SIZE: Partial<Record<TechniqueId, number>> = {
+  "finned-x-wing": 2,
+  "finned-swordfish": 3,
+  "finned-jellyfish": 4,
+};
 const sameCells = (a: CellRC[], b: CellRC[]) =>
   a.length === b.length && a.every((p) => b.some((q) => q.r === p.r && q.c === p.c));
 
@@ -384,6 +414,13 @@ export function instancesOf(L: Lesson, level?: Level): Instance[] {
       (x, i, all) => all.findIndex((y) => sameCells(x.pattern, y.pattern)) === i,
     );
   if (L.technique === "xy-chain") return [main, ...otherXYChains(L)];
+  if (isAdvanced(L.technique))
+    return [
+      main,
+      ...otherAdvanced(L).filter(
+        (i) => i.pattern.length === L.pattern.length && sameDigits(i.move.digits, L.digits),
+      ),
+    ].filter((x, i, all) => all.findIndex((y) => sameCells(x.pattern, y.pattern)) === i);
   const k = FISH_SIZE[L.technique];
   return k ? [main, ...fishes(L, L.digits[0]!, k, L.pattern.length)] : [main];
 }
@@ -525,7 +562,8 @@ function anyInstances(L: Lesson): Instance[] {
         return eliminations.length ? [make(cs, eliminations, { digits: ds })] : [];
       }),
     );
-  // ponytail: wings, chains, colouring, the kite and the uniqueness patterns count only the
+  if (isAdvanced(t)) return otherAdvanced(L);
+  // ponytail: wings, colouring, the kite and the uniqueness patterns count only the
   // lesson's own (and an XY-Chain's twins) at level 3; search them like the rest if players find
   // other real ones first.
   return t === "xy-chain" ? otherXYChains(L) : [];
@@ -587,7 +625,9 @@ const ON_DIGIT = new Set<TechniqueId>([
   "empty-rectangle",
   "finned-x-wing",
   "finned-swordfish",
+  "finned-jellyfish",
   "simple-coloring",
+  "x-chain",
 ]);
 
 export interface Miss {
@@ -682,8 +722,9 @@ export function missReason(L: Lesson, { r, c }: CellRC, level?: Level): Miss {
       break;
     }
     case "finned-x-wing":
-    case "finned-swordfish": {
-      const size = t === "finned-x-wing" ? 2 : 3;
+    case "finned-swordfish":
+    case "finned-jellyfish": {
+      const size = FINNED_SIZE[t]!;
       // A base line: at most `size` spots in the cover lines, the rest (the fin) in one box.
       const fits = (kind: "row" | "col") => {
         const ps = along(kind).map((n) => n - 1);
@@ -757,6 +798,7 @@ export function missReason(L: Lesson, { r, c }: CellRC, level?: Level): Miss {
       // instancesOf lists every chain of this length on z that clears something.
       return { key: "lesson.why.chainNone", params: { z: d, n: L.pattern.length } };
   }
+  if (isAdvanced(t)) return { key: "lesson.why.notPart", params: { n: L.pattern.length } };
   return { key: "lesson.miss" };
 }
 
@@ -795,7 +837,7 @@ export function removalReason(L: Lesson, inst: Instance, cell: CellRC, num: numb
           ? [tr[0]!, tr[1]!, tr[2]!]
           : t === "w-wing"
             ? [tr[0]!, tr[1]!]
-            : t === "xy-chain"
+            : t === "xy-chain" || t === "x-chain"
               ? [tr[0]!, tr.at(-1)!]
               : null;
   if (ends) {
@@ -819,8 +861,8 @@ export function removalReason(L: Lesson, inst: Instance, cell: CellRC, num: numb
     if (!cover.includes(line))
       return { key: `lesson.why.offCover.${kind}`, params: { d, cover: cover.map((u) => u + 1) } };
   }
-  if (t === "finned-x-wing" || t === "finned-swordfish") {
-    const size = t === "finned-x-wing" ? 2 : 3;
+  const size = FINNED_SIZE[t];
+  if (size) {
     const f = finnedSides({ ...inst.move, triggers: tr, eliminations: inst.eliminations }, size);
     if (f)
       return {

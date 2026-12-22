@@ -21,9 +21,10 @@ export const dailyKey = (dateKey: string, level: Difficulty = "medium") =>
 
 /** The level and date of a Daily record key, or null for any other key. */
 export function parseDailyKey(key: string): { level: Difficulty; date: string } | null {
-  const m = /^sudoku_v1_daily_(?:(beginner|easy|hard|expert|master)_)?(\d{4}-\d{2}-\d{2})$/.exec(
-    key,
-  );
+  const m =
+    /^sudoku_v1_daily_(?:(beginner|easy|hard|expert|master|extreme|nightmare)_)?(\d{4}-\d{2}-\d{2})$/.exec(
+      key,
+    );
   return m ? { level: (m[1] ?? "medium") as Difficulty, date: m[2]! } : null;
 }
 
