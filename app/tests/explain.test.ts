@@ -344,7 +344,7 @@ function factCheck(L: Lesson, text: string, all: string[] = []): boolean {
   }
   if (
     (m =
-      /^(?:Where (?:row|column) \d crosses box \d, the cells at|On the rest of the (?:row|column),|In the rest of the box,) (.+) hold (.+)\.$/.exec(
+      /^(?:Where (?:row|column) \d crosses box \d, the cells at|On the rest of the (?:row|column), take|In the rest of the box, take) (.+?),? (?:hold|with only) (.+)\.$/.exec(
         text,
       ))
   ) {

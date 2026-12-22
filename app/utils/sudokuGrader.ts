@@ -1332,8 +1332,9 @@ export function availableTechniques(
 }
 
 /**
- * The first move of every technique on the board, easiest first; of the advanced ones only the
- * easiest that applies, and only when nothing else does.
+ * The first move of every technique up to tier 5 on the board, easiest first. The advanced ones are
+ * `allMoves`' alone: this reads the player's notes, so a search per pencil mark for a name that
+ * only their marks give.
  */
 export function movesNow(
   board: Grid,
@@ -1349,11 +1350,17 @@ export function movesNow(
       if (find !== findBoxLineMove) break; // the one finder of two techniques
     }
   }
-  const move = out.length ? null : findNextMove(s);
-  return move ? [move] : out;
+  return out;
 }
 
-/** Every move of every kind on the board, easiest first; the advanced ones as `movesNow` does. */
+// The last boards' advanced moves: every edit asks again, mostly about marks that change nothing.
+const advancedMoves = new Map<string, SolveMove[]>();
+const KEPT = 50;
+
+/**
+ * Every move of every kind on the board, easiest first; of the advanced ones only the easiest kind
+ * that applies, and only when nothing else does.
+ */
 export function allMoves(
   board: Grid,
   appliedEliminations: DigitAt[] = [],
@@ -1362,11 +1369,15 @@ export function allMoves(
   const s = stateWith(board, appliedEliminations, variant);
   const moves = FINDERS.flatMap((find) => [...find(s, true)]);
   if (moves.length) return moves;
-  for (const { find } of ADVANCED) {
-    const found = [...find(s)];
-    if (found.length) return found;
+  const key = `${variant} ${s.board.join("")} ${s.cands.join()}`;
+  let found = advancedMoves.get(key);
+  if (!found) {
+    found = [];
+    for (const { find } of ADVANCED) if ((found = [...find(s)]).length) break;
+    if (advancedMoves.size >= KEPT) advancedMoves.delete(advancedMoves.keys().next().value!);
+    advancedMoves.set(key, found);
   }
-  return [];
+  return [...found];
 }
 
 const sameMark = (a: DigitAt, b: DigitAt) => a.r === b.r && a.c === b.c && a.num === b.num;

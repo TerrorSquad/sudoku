@@ -33,6 +33,46 @@ describe("puzzlePool when the worker's generator fails", () => {
   });
 });
 
+// New games are made ahead (a Nightmare can take seconds): what someone waits for must not queue
+// behind them, and one worker failing to load must not drop the other's jobs.
+describe("puzzlePool's two workers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("keep new games apart from everything else", async () => {
+    const made: {
+      jobs: { id: number }[];
+      onerror?: () => void;
+      onmessage?: (e: object) => void;
+    }[] = [];
+    class SilentWorker {
+      jobs: { id: number }[] = [];
+      constructor() {
+        made.push(this);
+      }
+      postMessage(job: { id: number }) {
+        this.jobs.push(structuredClone(job));
+      }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", SilentWorker);
+    const pool = await import("../utils/puzzlePool");
+    pool.prefetchPuzzle("nightmare");
+    const game = pool.takePuzzle("beginner");
+    const asked = pool.neededOf(generateDailyBoard("2026-06-11"));
+    expect(made).toHaveLength(2);
+    const [games, other] = made;
+    expect(games!.jobs.every((j) => "difficulty" in j)).toBe(true);
+    expect(other!.jobs).toHaveLength(1);
+    games!.onerror!(); // both of its jobs are made in place; the other's still waits for its worker
+    expect((await game).puzzle).toHaveLength(9);
+    other!.onmessage!({ data: { id: other!.jobs[0]!.id, result: ["x-wing"] } });
+    expect(await asked).toEqual(["x-wing"]);
+  }, 30_000);
+});
+
 // The worker and the in-place fallback must deal the same board for a seed: a Daily is the same for
 // everyone, and a week's practice puzzle too, whichever path a player's browser takes.
 describe("puzzlePool's worker and in-place paths", () => {

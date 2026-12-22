@@ -168,6 +168,7 @@ test("arrow keys move the selection and focus, clamped at the edges", async ({ p
   await page.getByRole("button", { name: /Beginner/ }).click();
   const cell = (r: number, c: number) => page.locator(`[data-cell="${r}-${c}"]`);
 
+  await expect(cell(0, 0)).toBeVisible();
   await page.keyboard.press("ArrowDown"); // nothing selected yet → top-left
   await expect(cell(0, 0)).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowRight");

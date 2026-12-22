@@ -1,15 +1,15 @@
 import type { Difficulty, Grid, Variant } from "../types/sudoku";
 import type { NewRecord, Snapshot } from "../utils/records";
 import type { ScoreBreakdown } from "../utils/score";
+import type { Placement, StuckMoment } from "../utils/stuckMoments";
 import type { TechniqueId } from "../utils/sudokuGrader";
 
 import { levelFor } from "../utils/level";
 import { lockOf, nextChallenge } from "../utils/progression";
+import { neededOf, stuckOf } from "../utils/puzzlePool";
 import { brokenRecords } from "../utils/records";
 import { computeScore } from "../utils/score";
 import { localDateKey } from "../utils/streak";
-import { stuckMoments, type Placement, type StuckMoment } from "../utils/stuckMoments";
-import { neededTechniques } from "../utils/sudokuGrader";
 import { saveToCloud, submitWin } from "../utils/wavedash";
 import { useAchievements } from "./useAchievements";
 import { useDailyPuzzle } from "./useDailyPuzzle";
@@ -70,14 +70,6 @@ export function useWinResult(t: Translate) {
   function recordWin(game: WinGame) {
     const { difficulty, daily, zen, practice: practised, seconds, mistakes, hints } = game;
     const key = statsKey(difficulty, daily, game.variant);
-    // A few ms even for Master (measured), so no worker: the modal fades in after the win wave.
-    // The save is already cleared, so a grader failure must cost this list, not the win.
-    let needed: ReturnType<typeof neededTechniques> = [];
-    try {
-      needed = neededTechniques(game.initialBoard, game.variant);
-    } catch {
-      needed = [];
-    }
     const result: WinResult = {
       score: null,
       isNewBest: false,
@@ -86,7 +78,7 @@ export function useWinResult(t: Translate) {
       notes: [],
       records: [],
       // A drill's pre-filled notes are invisible to the grader, so lead with what was practised.
-      neededTechs: practised ? [practised, ...needed.filter((id) => id !== practised)] : needed,
+      neededTechs: practised ? [practised] : [],
       stuck: [],
     };
     const notes = result.notes;
@@ -186,21 +178,24 @@ export function useWinResult(t: Translate) {
       result.records = brokenRecords(recordsBefore, snapshot()).slice(0, 2);
     }
     if (!practised) saveToCloud();
-    // After the score is safe: a damaged log must cost the stuck moments, not the win.
-    try {
-      if (!zen)
-        result.stuck = stuckMoments(
-          game.initialBoard,
-          game.placements,
-          undefined,
-          undefined,
-          game.variant,
-        );
-    } catch {
-      result.stuck = [];
-    }
     return { result, toasts, opened, unlock };
   }
 
-  return { recordWin };
+  /**
+   * The two lists of `result` that take a solve (up to half a second each on Nightmare), so a
+   * worker's: each fills in when it comes. A failure costs its list, never the win.
+   */
+  async function analyseWin(game: WinGame, result: WinResult) {
+    const needed = async () => {
+      const ids = await neededOf(game.initialBoard, game.variant);
+      const lead = result.neededTechs;
+      result.neededTechs = [...lead, ...ids.filter((id) => !lead.includes(id))];
+    };
+    const stuck = async () => {
+      if (!game.zen) result.stuck = await stuckOf(game.initialBoard, game.placements, game.variant);
+    };
+    await Promise.allSettled([needed(), stuck()]);
+  }
+
+  return { recordWin, analyseWin };
 }

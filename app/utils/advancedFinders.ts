@@ -284,6 +284,37 @@ export const findUnitForcingMove = (s: SolveState) => forcing(s, "unit-forcing")
 interface Als {
   cells: number[];
   mask: number;
+  /** Per digit, as 81 bits in three words from v * 3: its spots here, and the cells that see all of them. */
+  spots: Int32Array;
+  seen: Int32Array;
+}
+// Every pair of sets is compared (hundreds of thousands), so cells are bits there.
+const setBit = (words: Int32Array, from: number, i: number) => {
+  words[from + Math.floor(i / 27)]! |= 1 << (i % 27);
+};
+const peerBits = new WeakMap<number[][], Int32Array[]>();
+function peerBitsOf(s: SolveState): Int32Array[] {
+  let bits = peerBits.get(s.peers);
+  if (!bits) {
+    bits = s.peers.map((peers) => {
+      const words = new Int32Array(3);
+      for (const p of peers) setBit(words, 0, p);
+      return words;
+    });
+    peerBits.set(s.peers, bits);
+  }
+  return bits;
+}
+function alsOf(s: SolveState, cells: number[], mask: number): Als {
+  const peers = peerBitsOf(s);
+  const spots = new Int32Array(30);
+  const seen = new Int32Array(30).fill((1 << 27) - 1);
+  for (const i of cells)
+    for (const v of maskDigits(s.cands[i]!)) {
+      setBit(spots, v * 3, i);
+      for (let k = 0; k < 3; k++) seen[v * 3 + k]! &= peers[i]![k]!;
+    }
+  return { cells, mask, spots, seen };
 }
 function almostLockedSets(s: SolveState, max: number): Als[] {
   const out = new Map<string, Als>();
@@ -294,17 +325,25 @@ function almostLockedSets(s: SolveState, max: number): Als[] {
         const mask = maskOf(s, cells);
         if (popcount(mask) !== k + 1) continue;
         const sorted = cells.toSorted((a, b) => a - b);
-        out.set(sorted.join(), { cells: sorted, mask });
+        if (!out.has(sorted.join())) out.set(sorted.join(), alsOf(s, sorted, mask));
       }
   }
   return [...out.values()];
 }
 const spotsOf = (s: SolveState, a: Als, v: number) => a.cells.filter((i) => has(s, i, v));
 /** Digits the two sets share that can be in only one of them: all their spots see each other. */
-const restricted = (s: SolveState, a: Als, b: Als) =>
-  maskDigits(a.mask & b.mask).filter((v) =>
-    spotsOf(s, a, v).every((i) => spotsOf(s, b, v).every((j) => sees(s, i, j))),
-  );
+const restricted = (a: Als, b: Als) =>
+  maskDigits(a.mask & b.mask).filter((v) => {
+    for (let k = v * 3; k < v * 3 + 3; k++) if (b.spots[k]! & ~a.seen[k]!) return false;
+    return true;
+  });
+/** Every mark on the board, per digit, as an Als has its spots. */
+const marksOf = (s: SolveState) => alsOf(s, [...s.board.keys()], 0).spots;
+/** Whether some mark of v sees every v in both: the quick test before `seeingBoth`. */
+const anySeesBoth = (marks: Int32Array, v: number, a: Als, b: Als) => {
+  for (let k = v * 3; k < v * 3 + 3; k++) if (marks[k]! & a.seen[k]! & b.seen[k]!) return true;
+  return false;
+};
 const apart = (a: Als, b: Als) => !a.cells.some((i) => b.cells.includes(i));
 /** Marks of v outside the sets that see every v in both ends. */
 const seeingBoth = (s: SolveState, v: number, a: Als, b: Als, not: number[] = []) => {
@@ -319,15 +358,18 @@ const seeingBoth = (s: SolveState, v: number, a: Als, b: Als, not: number[] = []
 // cell that sees every z in both loses z. Four cells with four digits make it a WXYZ-Wing.
 function* alsPairs(s: SolveState, wing: boolean): Generator<SolveMove> {
   const sets = almostLockedSets(s, wing ? 3 : 5);
+  const marks = marksOf(s);
   const found: SolveMove[] = [];
   for (const [i, a] of sets.entries())
-    for (const b of sets.slice(i + 1)) {
+    for (let j = i + 1; j < sets.length; j++) {
+      const b = sets[j]!;
       const size = a.cells.length + b.cells.length;
       // Three cells are an XY- or XYZ-Wing.
       if (size < 4 || (size === 4 && popcount(a.mask | b.mask) === 4) !== wing) continue;
       if (popcount(a.mask & b.mask) < 2 || !apart(a, b)) continue;
-      for (const x of restricted(s, a, b))
+      for (const x of restricted(a, b))
         for (const z of maskDigits(a.mask & b.mask & ~bit(x))) {
+          if (!anySeesBoth(marks, z, a, b)) continue;
           const elims = seeingBoth(s, z, a, b);
           if (elims.length)
             found.push({
@@ -349,11 +391,12 @@ export const findAlsXzMove = (s: SolveState) => alsPairs(s, false);
 // The middle can go without only one of the two, so one outer set gives its digit up and holds z.
 export function* findAlsXyWingMove(s: SolveState): Generator<SolveMove> {
   const sets = almostLockedSets(s, 4);
+  const marks = marksOf(s);
   const near: { to: number; x: number }[][] = sets.map(() => []);
   for (const [i, a] of sets.entries())
     for (let j = i + 1; j < sets.length; j++) {
       if (!(a.mask & sets[j]!.mask) || !apart(a, sets[j]!)) continue;
-      for (const x of restricted(s, a, sets[j]!)) {
+      for (const x of restricted(a, sets[j]!)) {
         near[i]!.push({ to: j, x });
         near[j]!.push({ to: i, x });
       }
@@ -369,6 +412,7 @@ export function* findAlsXyWingMove(s: SolveState): Generator<SolveMove> {
         // ponytail: only the smallest wings: there can be thousands, and one is enough for a hint.
         if (size > least || !apart(a, b)) continue;
         for (const z of maskDigits(a.mask & b.mask & ~bit(x) & ~bit(y))) {
+          if (!anySeesBoth(marks, z, a, b)) continue;
           const elims = seeingBoth(s, z, a, b, middle.cells);
           if (!elims.length) continue;
           least = size;

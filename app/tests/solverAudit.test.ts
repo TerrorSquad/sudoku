@@ -345,6 +345,9 @@ function flaw(m: SolveMove, marks: number[][], variant: Variant): string | null 
   const digits = (s: number[]) => [...new Set(s.flatMap((i) => marks[i]!))];
   const together = (s: number[]) => units.some((u) => s.every((i) => u.includes(i)));
 
+  // A filled cell has no marks, and would pass the checks below for want of any.
+  if ([...m.triggers.map((p) => p.r * 9 + p.c), ...sets.flat()].some((i) => !marks[i]!.length))
+    return "a filled cell";
   switch (m.technique) {
     case "x-chain":
     case "aic": {
@@ -531,8 +534,9 @@ function audit(seed: number, variant: Variant, seen: Map<TechniqueId, number>) {
       for (const x of real) if (!got.has(x)) say(`${id} missed: ${x}`);
       if (id !== "xy-chain") for (const x of got) if (!real.has(x)) say(`${id} not one: ${x}`);
     }
-    // What the game's panel lists: every technique there is, the next hint's first.
-    const listed = movesNow(board, gone, variant);
+    // What the game's panel lists: every technique there is, the next hint's first. The advanced
+    // ones come from allMoves alone.
+    const listed = hint && PROVEN.has(hint.technique) ? moves : movesNow(board, gone, variant);
     if (new Set(listed.map((m) => m.technique)).size !== found.size) say("the list is short");
     if (JSON.stringify(listed[0] ?? null) !== JSON.stringify(hint)) say("the hint isn't first");
 

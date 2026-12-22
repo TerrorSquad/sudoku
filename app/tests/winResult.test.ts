@@ -5,6 +5,7 @@ import { useRecords } from "../composables/useRecords";
 import { useScore } from "../composables/useScore";
 import { useWinResult, type WinGame } from "../composables/useWinResult";
 import { readJSON } from "../utils/safeJson";
+import { neededTechniques } from "../utils/sudokuGrader";
 
 // The key and its params, so a test can see which line a note is.
 const t = (key: string, named?: Record<string, unknown>) =>
@@ -70,6 +71,21 @@ describe("useWinResult: recording a win", () => {
       { text: `difficulty.unlocked ${JSON.stringify({ level: "difficulty.hard" })}`, ok: true },
     ]);
     expect(unlock).toBe(true);
+  });
+
+  it("the analysis fills in what the board needed and where the player got stuck", async () => {
+    const { recordWin, analyseWin } = useWinResult(t);
+    const won = game({ practice: "x-wing", placements: [{ r: 0, c: 0, num: 1, t: 90 }] });
+    const { result } = recordWin(won);
+    await analyseWin(won, result);
+    expect(result.neededTechs).toEqual(["x-wing", ...neededTechniques(won.initialBoard)]);
+    expect(result.stuck).toMatchObject([{ at: 0, gap: 90 }]);
+    // A damaged log costs its own list only.
+    const bad = game({ placements: [{ r: 0, c: 0, num: 1, t: 1 }, null as never] });
+    const other = recordWin(bad).result;
+    await analyseWin(bad, other);
+    expect(other.neededTechs).toEqual(neededTechniques(bad.initialBoard));
+    expect(other.stuck).toEqual([]);
   });
 
   it("a practice win scores nothing and marks the technique of the week", () => {
