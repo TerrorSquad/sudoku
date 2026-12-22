@@ -17,6 +17,7 @@ import {
   removerOf,
   spottedMoves,
   techniqueFor,
+  tightestPoint,
   notesEliminations,
   solveLogically,
   gradePuzzle,
@@ -102,6 +103,23 @@ describe("sudokuGrader — graded generation", () => {
     expect(avg("beginner")).toBeLessThanOrEqual(avg("hard"));
     expect(avg("easy")).toBeLessThanOrEqual(avg("expert"));
   });
+
+  it.each(["classic", "x"] as const)(
+    "%s: Beginner and Easy are both singles only, and Easy leaves far fewer to choose from",
+    (variant) => {
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const open = (level: string) => {
+          const made = generateGradedPuzzle(level, makeRng(seed), undefined, variant);
+          expect(made.grade).toBe(1);
+          return tightestPoint(made.puzzle, variant);
+        };
+        const easy = open("easy");
+        expect(easy).toBeGreaterThanOrEqual(2);
+        expect(easy).toBeLessThanOrEqual(5);
+        expect(open("beginner")).toBeGreaterThan(5);
+      }
+    },
+  );
 
   it("the top levels differ in how much hard work a board holds, not only in its hardest move", () => {
     // Graded on the peak alone, Hard and Expert were both "one tier-4 move" boards and Master was

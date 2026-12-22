@@ -58,7 +58,7 @@ describe("daily puzzle", () => {
     expect(Object.fromEntries(levels.map((l, i) => [l, boards[i]]))).toMatchInlineSnapshot(`
       {
         "beginner": "100654708007010450480002130000000020300825640706400000098043071240506089503901260",
-        "easy": "804000002210749600000082710060000280340205900000000005009508007700460000425190863",
+        "easy": "804000002010049600000082710060000280300205900000000005009508007700400000420090863",
         "expert": "000000000005902700406305000830059000050083200004000000000000010600094070001007900",
         "hard": "870003490006000100050000700080005900700000000065102000030040800400507600600000003",
         "master": "470000090050010040000020000500009070013004080000050600000000700091030000000508009",
@@ -68,7 +68,7 @@ describe("daily puzzle", () => {
   });
 
   it("every level's Daily is as hard as its name", () => {
-    const tiers = { beginner: [1, 1], easy: [1, 2], medium: [2, 3], hard: [3, 4], expert: [4, 4] };
+    const tiers = { beginner: [1, 1], easy: [1, 1], medium: [2, 3], hard: [3, 4], expert: [4, 4] };
     for (const [level, [min, max]] of Object.entries(tiers))
       for (const day of ["2026-12-23", "2026-12-24", "2027-02-11"]) {
         const grade = gradePuzzle(generateDailyBoard(day, level as "medium"));
