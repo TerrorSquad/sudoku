@@ -2,19 +2,14 @@ import type { Difficulty, Grid } from "../types/sudoku";
 
 import { readJSON, writeJSON } from "../utils/safeJson";
 import { localDateKey, streakState } from "../utils/streak";
-import { generatePuzzle, makeRng, seedFromString } from "../utils/sudokuCore";
+import { makeRng, seedFromString } from "../utils/sudokuCore";
 import { generateGradedPuzzle } from "../utils/sudokuGrader";
 
-const DAILY_REMOVE_TARGET = 45;
-
 /**
- * Deterministic per-date (and per-level) puzzle with a guaranteed unique solution. Medium is the
- * original Daily: its seed and digging never change, so its boards, records and leaderboards carry
- * on. Every other level is a graded board of that level, seeded from the date and the level.
+ * Deterministic per-date, per-level puzzle: a graded board of that level, with one solution. (Until
+ * 1.19.0 Medium's was an ungraded dig, nearly always as easy as an Easy.)
  */
 export function generateDailyBoard(dateStr: string, level: Difficulty = "medium"): Grid {
-  if (level === "medium")
-    return generatePuzzle(DAILY_REMOVE_TARGET, makeRng(seedFromString(dateStr))).puzzle;
   return generateGradedPuzzle(level, makeRng(seedFromString(`${dateStr}:${level}`))).puzzle;
 }
 
