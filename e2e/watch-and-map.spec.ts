@@ -16,7 +16,7 @@ test("Watch it steps an X-Wing through its beats, by button and by key", async (
 
   await watch.getByRole("button", { name: "From the start" }).click();
   await expect(step).toHaveText("Step 1 of 4");
-  await expect(caption).toContainText("two candidate cells");
+  await expect(caption).toContainText("just two spots");
   await expect(watch.getByTestId("pattern-overlay")).toHaveCount(0); // no frames for a fish
   await watch.getByRole("button", { name: "Step forward" }).click();
   await expect(caption).toHaveText(
@@ -28,7 +28,7 @@ test("Watch it steps an X-Wing through its beats, by button and by key", async (
   // ←/→ step once the example has focus.
   await watch.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(caption).toContainText("The base is");
+  await expect(caption).toContainText("each need a");
   await page.keyboard.press("ArrowRight");
   await expect(step).toHaveText("Step 4 of 4");
   // The last beat tells the result: the end of the whole move's words.

@@ -247,7 +247,7 @@ function factCheck(L: Lesson, text: string, all: string[] = []): boolean {
   }
   if (
     (m =
-      /^Following the rows, columns and boxes where (\d) has only two spots links (\d) cells/.exec(
+      /^Some rows, columns or boxes have only two spots for (\d)\. Together those pairs link (\d+) cells/.exec(
         text,
       ))
   ) {
@@ -349,11 +349,6 @@ function factCheck(L: Lesson, text: string, all: string[] = []): boolean {
       ))
   ) {
     holds(m[1]!, m[2]!);
-    return true;
-  }
-  if ((m = /^Row (\d)'s spot and row (\d)'s spot in column (\d) see each other/.exec(text))) {
-    for (const r of [m[1], m[2]])
-      expect(marks({ r: Number(r) - 1, c: Number(m[3]) - 1 })).toBeTruthy();
     return true;
   }
   if (
