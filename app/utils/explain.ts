@@ -391,7 +391,7 @@ export function narrate(
           ? { ...tp, lc: near.c + 1, nr: near.r + 1 }
           : { ...tp, lr: near.r + 1, nc: near.c + 1 },
       );
-      say("links", "er.empty", { r: r + 1, c: c + 1, b, d: D });
+      sayAnswer("er.empty", { r: r + 1, c: c + 1, b, d: D });
       say("result", "er.result", tp);
       break;
     }
@@ -499,7 +499,7 @@ export function narrate(
       if (move.technique === "hidden-rectangle") {
         say("cells", "hr.cells", { p: cell(c1), cells: cells([c2, c3, c4]), x, y });
         sayAnswer("hr.link", { far: cell(c3), u });
-        say("links", "hr.swap", { u, v: digit(v), x, y });
+        sayAnswer("hr.swap", { u, v: digit(v), x, y });
         say("result", "ur.result", { odd: cell(c3), digits: digit(v) });
         break;
       }
