@@ -2,12 +2,13 @@ import { describe, it, expect } from "vitest";
 
 import en from "../../i18n/locales/en.json";
 import rs from "../../i18n/locales/rs.json";
+import ru from "../../i18n/locales/ru.json";
 import { ACADEMY_TECHNIQUES } from "../utils/progression";
 
-const locales = { en, rs } as Record<string, Record<string, string>>;
+const locales = { en, rs, ru } as Record<string, Record<string, string>>;
 
 describe("Academy technique copy", () => {
-  it("every technique has spot steps, why and tips in both locales, matching in shape", () => {
+  it("every technique has spot steps, why and tips in every locale, matching in shape", () => {
     for (const { id } of ACADEMY_TECHNIQUES) {
       const k = (part: string) => `academy.tech.${id}.${part}`;
       for (const [name, l] of Object.entries(locales)) {
@@ -27,14 +28,16 @@ describe("Academy technique copy", () => {
             expect(line, where).not.toMatch(/^\d|\||^\s|\s$/);
           }
       }
-      for (const part of ["spot", "tips"])
+      for (const name of ["rs", "ru"])
+        for (const part of ["spot", "tips"])
+          // oxlint-disable-next-line vitest/valid-expect
+          expect(locales.en![k(part)]!.split("\n").length, `${name} ${id}`).toBe(
+            locales[name]![k(part)]!.split("\n").length,
+          );
+      // The aka line is optional, but every locale shows it or none does.
+      for (const name of ["rs", "ru"])
         // oxlint-disable-next-line vitest/valid-expect
-        expect(locales.en![k(part)]!.split("\n").length, id).toBe(
-          locales.rs![k(part)]!.split("\n").length,
-        );
-      // The aka line is optional, but both locales show it or neither does.
-      // oxlint-disable-next-line vitest/valid-expect
-      expect(k("aka") in en, id).toBe(k("aka") in rs);
+        expect(k("aka") in en, id).toBe(k("aka") in locales[name]!);
     }
   });
 });
