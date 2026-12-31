@@ -10,8 +10,9 @@ export default defineNuxtConfig({
   // Self-hosted by @nuxt/fonts at build time.
   fonts: {
     families: [
-      // Upright only, Latin + Latin Extended (Serbian Latin's č ć š ž đ): every style and
-      // script Google offers added 96 @font-face rules and 23 KB of CSS.
+      // Upright only, Latin + Latin Extended (Serbian Latin's č ć š ž đ), plus Cyrillic for
+      // Inter Tight (Russian): every style and script Google offers added 96 @font-face rules
+      // and 23 KB of CSS. Fraunces has no Cyrillic subset.
       {
         name: "Fraunces",
         provider: "google",
@@ -24,7 +25,7 @@ export default defineNuxtConfig({
         provider: "google",
         weights: [400, 500, 600, 700, 800],
         styles: ["normal"],
-        subsets: ["latin", "latin-ext"],
+        subsets: ["latin", "latin-ext", "cyrillic"],
       },
     ],
   },
@@ -32,6 +33,7 @@ export default defineNuxtConfig({
     locales: [
       { code: "en", language: "en-US", file: "en.json", name: "English" },
       { code: "rs", language: "sr-Latn-RS", file: "rs.json", name: "Srpski" },
+      { code: "ru", language: "ru-RU", file: "ru.json", name: "Русский" },
     ],
     defaultLocale: "en",
     langDir: "locales/",

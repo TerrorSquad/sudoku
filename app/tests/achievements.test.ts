@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import en from "../../i18n/locales/en.json";
 import rs from "../../i18n/locales/rs.json";
+import ru from "../../i18n/locales/ru.json";
 import {
   ACHIEVEMENTS,
   newlyUnlocked,
@@ -27,10 +28,10 @@ const ids = (o: Partial<WinSummary>, have: Record<string, number> = {}) =>
   newlyUnlocked(have, win(o));
 
 describe("achievement rules", () => {
-  it("has unique ids and a name + description in both locales", () => {
+  it("has unique ids and a name + description in every locale", () => {
     expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
     for (const { id } of ACHIEVEMENTS) {
-      for (const locale of [en, rs] as Record<string, string>[]) {
+      for (const locale of [en, rs, ru] as Record<string, string>[]) {
         expect(locale[`achievements.${id}.name`]).toBeTruthy();
         expect(locale[`achievements.${id}.desc`]).toBeTruthy();
       }

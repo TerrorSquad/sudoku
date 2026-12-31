@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Nuxt UI has no Serbian: its own strings stay English. Importing every locale cost 228 KB.
-import { en as uiLocale } from "@nuxt/ui/locale";
+// Nuxt UI has no Serbian: its own strings stay English there. Importing every locale cost 228 KB,
+// so only English and the Russian locale are bundled.
+import { en as uiEn, ru as uiRu } from "@nuxt/ui/locale";
 import confetti from "canvas-confetti";
 
 import type { PadKeys } from "./composables/useGamepad";
@@ -18,6 +19,7 @@ import type { BoardUnit, DigitAt, SolveMove, TechniqueId } from "./utils/sudokuG
 import type { Hinted } from "./utils/winRecap";
 
 const { t, locale, locales } = useI18n();
+const uiLocale = computed(() => (locale.value === "ru" ? uiRu : uiEn));
 
 useHead(() => ({
   title: t("menu.title"),
